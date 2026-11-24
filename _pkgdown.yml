@@ -243,6 +243,7 @@ reference:
   - commit_message_id_coverage
   - metric_churn
   - engagement_communication
+  - engagement_sentiment
   - productivity_author_commits
   - productivity_author_churn
 - title: __Graph__

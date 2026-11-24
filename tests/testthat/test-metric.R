@@ -52,3 +52,37 @@ test_that("file churn is greather than the sum of file churn + file non bug chur
 
 })
 
+
+# Engagement sentiment: one author, three messages in the first 30 days and one
+# message 70 days later (the last message only closes the windows).
+sentiment_time <- as.POSIXct(c("2024-01-01", "2024-01-11", "2024-02-10", "2024-03-11"),
+                             tz = "UTC")
+sentiment_author <- rep("Author A <a@example.com>", 4)
+
+test_that("engagement sentiment averages string labels per complete window", {
+  polarity <- c("positive", "positive", "negative", "neutral")
+  result <- engagement_sentiment(sentiment_time, sentiment_author, polarity, lag = 30)
+
+  # Window 1 (Jan 1 to Jan 31): two positives. Window 2 (Jan 31 to Mar 1): one negative.
+  # Window 3 (Mar 1 to Mar 31) ends after the last message, so it is not complete.
+  expect_equal(result$aggregate_polarity, c(1, -1))
+  expect_equal(nrow(result), 2)
+})
+
+test_that("engagement sentiment stops on the legacy integer labels", {
+  polarity <- c(1L, 1L, 2L, 0L)
+  expect_error(engagement_sentiment(sentiment_time, sentiment_author, polarity, lag = 30),
+               "character")
+})
+
+test_that("engagement sentiment stops on unknown string labels", {
+  polarity <- c("positive", "pos", "negative", "neutral")
+  expect_error(engagement_sentiment(sentiment_time, sentiment_author, polarity, lag = 30),
+               "pos")
+})
+
+test_that("engagement sentiment ignores NA labels", {
+  polarity <- c("positive", NA, "negative", "neutral")
+  result <- engagement_sentiment(sentiment_time, sentiment_author, polarity, lag = 30)
+  expect_equal(result$aggregate_polarity, c(1, -1))
+})

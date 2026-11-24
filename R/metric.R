@@ -261,6 +261,116 @@ engagement_communication <- function(timestamp, author_login, lag = 90) {
   return(result[])
 }
 
+#' Engagement Sentiment Metric
+#'
+#' @description Apply an aggregate function to the sentiment (polarity) of each
+#' author's messages in consecutive, non-overlapping windows of `lag` days.
+#' Only complete windows are included, and windows without messages are skipped.
+#'
+#' The polarity labels must be the strings "negative", "neutral" or "positive".
+#' They are converted to -1, 0 and +1 before aggregation. Any other value,
+#' including the legacy integer encoding (0, 1, 2), stops with an error instead of
+#' being silently counted as neutral.
+#' @param datetimetz A POSIXct data table column indicating the timestamp of an author's message
+#' @param user_name_email A data table column indicating the author of a message
+#' @param polarity A character data table column with the sentiment label of a message:
+#' "negative", "neutral" or "positive". NA values are ignored by the aggregation.
+#' @param lag The number of days for each rolling window (90 day default)
+#' @param aggregate_func The aggregate function to apply to the polarity values in the windows.
+#' The default is mean, but it can be overridden. It must accept `na.rm`.
+#' @return A data table with columns user_name_email, datetimetz (end of each window)
+#' and aggregate_polarity.
+#' @export
+#' @family metrics
+#' @references Wouter Mulder (2025). Am I finished yet? A discovery of burnout and
+#' ragequits within open-source projects. (Master thesis, Jheronimus Academy of Data Science).
+engagement_sentiment <- function(datetimetz, user_name_email, polarity, lag = 90, aggregate_func = mean) {
+
+  # Labels are stored as strings. Numbers are only generated here, on the fly.
+  valid_labels <- c("negative", "neutral", "positive")
+  if (!is.character(polarity)) {
+    stop("polarity must be a character vector with the labels ",
+         paste(valid_labels, collapse = ", "),
+         ". Got values of type '", class(polarity)[1], "'.")
+  }
+  invalid_labels <- setdiff(unique(polarity[!is.na(polarity)]), valid_labels)
+  if (length(invalid_labels) > 0) {
+    stop("polarity contains labels other than ",
+         paste(valid_labels, collapse = ", "), ": ",
+         paste(utils::head(invalid_labels, 5), collapse = ", "))
+  }
+
+  # Convert polarity strings to numeric representation: positive = 1, negative = -1, neutral = 0
+  numeric_polarity <- data.table::fcase(polarity == "positive", 1,
+                                        polarity == "negative", -1,
+                                        polarity == "neutral", 0)
+
+  # Extract timezone attribute from POSIXct datetimetz vector
+  # datetimetz should be POSIXct; tz_val becomes a character string (e.g., "UTC")
+  tz_val <- attr(datetimetz, "tzone")
+  if (is.null(tz_val) || tz_val == "") tz_val <- "UTC"
+
+  # Create data table
+  dt <- data.table::data.table(
+    datetimetz = as.POSIXct(datetimetz, tz = tz_val),
+    user_name_email = user_name_email,
+    polarity = numeric_polarity
+  )
+
+  # Order data
+  data.table::setorder(dt, user_name_email, datetimetz)
+
+  # Rolling window: create consecutive non-overlapping windows of lag days
+  result <- dt[, {
+    all_times <- datetimetz
+    all_polarity_values <- polarity
+
+    min_time <- min(all_times, na.rm = TRUE)
+    max_time <- max(all_times, na.rm = TRUE)
+
+    # Create window boundaries using a list of data.tables to preserve POSIXct class
+    window_results <- list()
+    current_start <- min_time
+
+    while (current_start < max_time) {
+      current_end <- stringi::stri_datetime_add(
+        current_start,
+        value = lag,
+        units = "days",
+        tz = tz_val
+      )
+
+      # Get polarity values in this window [current_start, current_end)
+      # Only include complete windows
+      if (current_end <= max_time) {
+        idx <- all_times >= current_start & all_times < current_end
+
+        if (any(idx)) {
+          agg_value <- aggregate_func(all_polarity_values[idx], na.rm = TRUE)
+          window_results[[length(window_results) + 1]] <- data.table::data.table(
+            datetimetz = current_end,
+            aggregate_polarity = agg_value
+          )
+        }
+      }
+
+      current_start <- current_end
+    }
+
+    if (length(window_results) > 0) {
+      data.table::rbindlist(window_results)
+    } else {
+      data.table::data.table(
+        datetimetz = as.POSIXct(character(), tz = tz_val),
+        aggregate_polarity = numeric()
+      )
+    }
+
+  }, by = .(user_name_email)]
+
+  return(result[])
+}
+
 #' Productivity Author Commits Metric
 #'
 #' @description Counts the unique number of commits per author in a rolling window based on
