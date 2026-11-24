@@ -145,6 +145,59 @@ ggplot(engagement_communication_output, aes(x = timestamp, y = message_count, co
        theme(plot.title = element_text(hjust = 0.5))
 ```
 
+## Sentiment
+
+Besides how often an author communicates, we can look at the tone of what they write. The `engagement_sentiment()` function averages the sentiment of each author's messages in the same kind of rolling window used above. It expects one row per message with a sentiment label stored as the string `negative`, `neutral` or `positive`. The labels are turned into -1, 0 and +1 only inside the function, so the stored data stays readable. Any other value, such as the legacy 0, 1, 2 encoding, stops the function with an error instead of being silently counted as neutral.
+
+The labels come from the sentiment classifier (see `sentiment_analysis.Rmd`). Set `sentiment_predictions_path` to the CSV with one row per message and the columns `created_at`, `comment_user_login` and `polarity`. If the file does not exist, the chunks below are skipped.
+
+```{r}
+# Set the path to the CSV with one sentiment label per message
+sentiment_predictions_path <- "../../rawdata/kaiaulu/sentiment/kaiaulu_predictions_labels.csv"
+has_sentiment_data <- file.exists(sentiment_predictions_path)
+```
+
+```{r eval = has_sentiment_data}
+sentiment_dt <- data.table::fread(sentiment_predictions_path)
+
+# Ensure UTC timestamp type, keeping the time of day
+if (!inherits(sentiment_dt$created_at, "POSIXct")) {
+  sentiment_dt[, created_at := as.POSIXct(created_at, tz = "UTC",
+                                          tryFormats = c("%Y-%m-%dT%H:%M:%OSZ",
+                                                         "%Y-%m-%d %H:%M:%OS"))]
+}
+
+# Remove bot accounts. To be replaced by the shared bot filter function in R/filter.R.
+sentiment_dt <- sentiment_dt[!stringi::stri_detect_regex(comment_user_login, "\\[bot\\]$")]
+
+table(sentiment_dt$polarity, useNA = "ifany")
+```
+
+```{r eval = has_sentiment_data}
+engagement_sentiment_output <- engagement_sentiment(
+  datetimetz = sentiment_dt$created_at,
+  user_name_email = sentiment_dt$comment_user_login,
+  polarity = sentiment_dt$polarity,
+  lag = lag
+)
+head(engagement_sentiment_output)  %>%
+  gt(auto_align = FALSE)
+```
+
+```{r eval = has_sentiment_data, fig.width=14, fig.height=8}
+ggplot(engagement_sentiment_output, aes(x = datetimetz, y = aggregate_polarity, color = user_name_email)) +
+  geom_point(alpha = 0.7) +
+  geom_line() +
+  scale_y_continuous(limits = c(-1, 1)) +
+  labs(title = paste0("Author Sentiment on ", lag, "-day Rolling Window"),
+       x = "Date",
+       y = "Average Sentiment (-1 negative, +1 positive)",
+       color = "Author"
+       ) +
+       theme_minimal() +
+       theme(plot.title = element_text(hjust = 0.5))
+```
+
 # Productivity Metrics
 
 ## Obtaining the Git Log
