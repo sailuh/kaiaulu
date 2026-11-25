@@ -55,13 +55,16 @@ filter:
     - cc
   remove_filepaths_containing:
     - test
+  replies:
+    filter_by_reply_author_substring:
+      - "bot"
 ```
 
 As you can see, the project configuration file is a simple bullet list. This is by design: We want the files to be human readable, so you can share by e-mail, include as appendix, or even attach as supplemental material in a conference. To facilitate formatting and commenting on files, we use .YAML, instead of plain .txt or markdown. 
 
 What this file tells the R Notebook is where to find the git log on your computer, and where you got it from in the first place. Currently we don't really use `project_website` nor `git_url` but it is strongly encouraged, as we have encountered in the past projects with multiple mirrors where the git log contained **discrepancies**, making reproducing prior analysis much harder.
 
-In the project configuration file we also specify filters. They tell this notebook what to keep after the `.` in a filename (i.e. what it ends with), and what it should **not** keep based on any word within the entire filepath name. For example, in APR unit tests are prefix with the word `_test`. In trying to reproduce related work, we found neglecting file filters led metrics such as `churn` blown out of proportion, for it includes many nonsensical file changes.
+In the project configuration file we also specify filters. They tell this notebook what to keep after the `.` in a filename (i.e. what it ends with), and what it should **not** keep based on any word within the entire filepath name. For example, in APR unit tests are prefix with the word `_test`. In trying to reproduce related work, we found neglecting file filters led metrics such as `churn` blown out of proportion, for it includes many nonsensical file changes. The `replies` filter lists substrings of author names to remove from the communication data, such as bot accounts, so they are not counted as developers.
 
 The file makes all assumptions explicit to you when using the code. Note these assumptions are not universal: They are particular to this project alone. This is why this lives in a project configuration file, instead of the codebase. Kaiaulu git repository `/conf` folder includes a few existing projects with that information. The idea is that we save time on the long run without having to look again on the project website manually.
 
@@ -77,6 +80,7 @@ git_branch <- get_git_branches(conf)[1]
 # Filters
 file_extensions <- get_file_extensions(conf)
 substring_filepath <- get_substring_filepath(conf)
+reply_author_substring <- get_filter_by_reply_author_substring(conf)
 
 lag <- 30 
 ```
@@ -106,6 +110,16 @@ all_issue_or_pr_comments <- data.table::rbindlist(comment_dt_list, fill = TRUE)
 ```{r}
 # Ensure UTC timestamp type
 all_issue_or_pr_comments[, created_at := as.POSIXct(created_at, tz = "UTC")]
+```
+
+```{r}
+# Remove authors listed in the project configuration file (e.g. bot accounts)
+all_issue_or_pr_comments <- filter_by_reply_author_substring(
+  all_issue_or_pr_comments,
+  reply_author_substring,
+  file_column_name = "comment_user_login",
+  case_insensitive = TRUE
+)
 ```
 
 ```{r}
@@ -167,8 +181,13 @@ if (!inherits(sentiment_dt$created_at, "POSIXct")) {
                                                          "%Y-%m-%d %H:%M:%OS"))]
 }
 
-# Remove bot accounts. To be replaced by the shared bot filter function in R/filter.R.
-sentiment_dt <- sentiment_dt[!stringi::stri_detect_regex(comment_user_login, "\\[bot\\]$")]
+# Remove authors listed in the project configuration file (e.g. bot accounts)
+sentiment_dt <- filter_by_reply_author_substring(
+  sentiment_dt,
+  reply_author_substring,
+  file_column_name = "comment_user_login",
+  case_insensitive = TRUE
+)
 
 table(sentiment_dt$polarity, useNA = "ifany")
 ```

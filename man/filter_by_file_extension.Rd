@@ -26,6 +26,7 @@ Filters a data.table containing filepaths using the specified extensions
 Other filters:
 \code{\link[=filter_by_commit_interval]{filter_by_commit_interval()}},
 \code{\link[=filter_by_commit_size]{filter_by_commit_size()}},
-\code{\link[=filter_by_filepath_substring]{filter_by_filepath_substring()}}
+\code{\link[=filter_by_filepath_substring]{filter_by_filepath_substring()}},
+\code{\link[=filter_by_reply_author_substring]{filter_by_reply_author_substring()}}
 }
 \concept{filters}

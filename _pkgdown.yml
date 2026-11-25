@@ -89,6 +89,7 @@ reference:
 - contents:
   - filter_by_file_extension
   - filter_by_filepath_substring
+  - filter_by_reply_author_substring
   - filter_by_commit_interval
   - filter_by_last_files_change
   - filter_by_commit_size
@@ -337,6 +338,7 @@ reference:
   - get_enumeration_commits
   - get_file_extensions
   - get_filter_commit_size
+  - get_filter_by_reply_author_substring
   - get_git_branches
   - get_git_repo_path
   - get_github_commit_path

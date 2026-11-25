@@ -25,6 +25,7 @@ on a file-commit network to obtain co-change.(e.g. \code{\link{transform_gitlog_
 Other filters:
 \code{\link[=filter_by_commit_interval]{filter_by_commit_interval()}},
 \code{\link[=filter_by_file_extension]{filter_by_file_extension()}},
-\code{\link[=filter_by_filepath_substring]{filter_by_filepath_substring()}}
+\code{\link[=filter_by_filepath_substring]{filter_by_filepath_substring()}},
+\code{\link[=filter_by_reply_author_substring]{filter_by_reply_author_substring()}}
 }
 \concept{filters}

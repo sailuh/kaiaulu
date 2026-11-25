@@ -125,6 +125,13 @@ filter:
     - R
   remove_filepaths_containing:
     - test
+  replies:
+    # Remove replies whose author contains any of these substrings (e.g. bot accounts)
+    filter_by_reply_author_substring:
+       - "no-reply@apache.org"
+       - "jenkins@builds.apache.org"
+       - "bot"
+       - "Hudson"
 
 
 # Third Party Tools Configuration #

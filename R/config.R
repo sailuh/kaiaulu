@@ -941,6 +941,24 @@ get_filter_commit_size <- function(config_file) {
   return(filter_commit_size)
 }
 
+#' Returns the author substrings used for filtering reply tables.
+#'
+#' @description This function returns the list of author substrings used to filter replies
+#' in the configuration file. The input `config_file` must be a parsed YAML configuration
+#' file obtained from \code{\link{parse_config}}. The function will warn the user if
+#' the attribute does not exist in the configuration file.
+#'
+#' @param config_file The parsed configuration file.
+#' @return A character vector of author substrings.
+#' @export
+get_filter_by_reply_author_substring <- function(config_file) {
+  author_substrings <- config_file[["filter"]][["replies"]][["filter_by_reply_author_substring"]]
+  if (is.null(author_substrings)) {
+    warning("Attribute'filter_by_reply_author_substring' does not exist in the configuration file.")
+  }
+  return(author_substrings)
+}
+
 ##### Third Party Tools #####
 
 #' Returns the specified tool project from a parsed tool configuration file.
