@@ -123,8 +123,12 @@ all_issue_or_pr_comments <- filter_by_reply_author_substring(
 ```
 
 ```{r}
-head(all_issue_or_pr_comments)  %>%
-  gt(auto_align = FALSE) 
+# Show each comment body on one line, so Markdown inside it
+# (headings, code blocks) is not rendered as part of this notebook
+comments_preview <- head(all_issue_or_pr_comments)
+comments_preview[, body := stringi::stri_replace_all_regex(body, "\\s+", " ")]
+comments_preview %>%
+  gt(auto_align = FALSE)
 ```
 
 ## Obtaining the Output Table
