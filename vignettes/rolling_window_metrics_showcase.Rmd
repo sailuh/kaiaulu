@@ -12,9 +12,9 @@ vignette: >
 
 # Introduction
 
-This notebook presents the functionality of the following functions from `metric.R` that measure developer engagement: `engagement_communication()`, `productivity_author_commits()`, and `productivity_author_churn()`.
+This notebook presents the functionality of the following functions from `metric.R` that measure developer engagement: `engagement_communication()`, `engagement_sentiment()`, `productivity_author_commits()`, and `productivity_author_churn()`.
 
-The `engagement_sentiment()` metric is covered separately in `sentiment_analysis.Rmd`, as it requires an additional pipeline to obtain the data.
+All four metrics are computed on the same time windows, which are specified in the project configuration file. Every output table therefore has the columns `start_datetime` and `end_datetime`, and the tables can be joined on them. The sentiment labels themselves are obtained with a separate pipeline, covered in `sentiment_analysis.Rmd`.
 
 ```{r}
 rm(list = ls())
@@ -58,6 +58,12 @@ filter:
   replies:
     filter_by_reply_author_substring:
       - "bot"
+
+analysis:
+  window:
+    start_commit: 7e7afbad38fb927063ca3f2d271a9adbaeee925b
+    end_commit: 5bbdbb2834df02971e604cb20207f2d25e3acc56
+    size_days: 30
 ```
 
 As you can see, the project configuration file is a simple bullet list. This is by design: We want the files to be human readable, so you can share by e-mail, include as appendix, or even attach as supplemental material in a conference. To facilitate formatting and commenting on files, we use .YAML, instead of plain .txt or markdown. 
@@ -65,6 +71,8 @@ As you can see, the project configuration file is a simple bullet list. This is 
 What this file tells the R Notebook is where to find the git log on your computer, and where you got it from in the first place. Currently we don't really use `project_website` nor `git_url` but it is strongly encouraged, as we have encountered in the past projects with multiple mirrors where the git log contained **discrepancies**, making reproducing prior analysis much harder.
 
 In the project configuration file we also specify filters. They tell this notebook what to keep after the `.` in a filename (i.e. what it ends with), and what it should **not** keep based on any word within the entire filepath name. For example, in APR unit tests are prefix with the word `_test`. In trying to reproduce related work, we found neglecting file filters led metrics such as `churn` blown out of proportion, for it includes many nonsensical file changes. The `replies` filter lists substrings of author names to remove from the communication data, such as bot accounts, so they are not counted as developers.
+
+The `analysis: window:` section specifies the period of the analysis, from `start_commit` to `end_commit`, and splits it into consecutive, non-overlapping windows of `size_days` days. This is the same windowing used in `social_smell_showcase.Rmd`, so the metrics of this notebook can be placed in the same table as the social smells.
 
 The file makes all assumptions explicit to you when using the code. Note these assumptions are not universal: They are particular to this project alone. This is why this lives in a project configuration file, instead of the codebase. Kaiaulu git repository `/conf` folder includes a few existing projects with that information. The idea is that we save time on the long run without having to look again on the project website manually.
 
@@ -82,10 +90,57 @@ file_extensions <- get_file_extensions(conf)
 substring_filepath <- get_substring_filepath(conf)
 reply_author_substring <- get_filter_by_reply_author_substring(conf)
 
-lag <- 30 
+# Analysis time windows
+window_start_commit <- get_window_start_commit(conf)
+window_end_commit <- get_window_end_commit(conf)
+window_size <- get_window_size(conf)
 ```
 
 This is all the project configuration files are used for. If you inspect the variables above, you will see they are just strings. As a reminder, the `tools.yml` is where you store the file paths to third party software on your computer. Please see Kaiaulu's `README.md` for details. As a rule of thumb, any R Notebooks in Kaiaulu load the project configuration file at the start, much like you would normally initialize variables at the start of your source code.
+
+# Analysis Time Windows
+
+## Obtaining the Git Log
+Our first step is to parse the git log. Many of the variables in Kaiaulu are tables, which makes it easier to export and manually inspect the data at any step of the analysis. We parse it first because the time windows start and end at the commits specified in the project configuration file.
+
+```{r}
+git_checkout(git_branch,git_repo_path)
+project_git <- parse_gitlog(perceval_path,git_repo_path)
+#project_git <- parse_gitlog(perceval_path,git_repo_path,save_path)
+#project_git <- readRDS(save_path)
+```
+
+We must first convert all timestamps to the same timezone. Here, we use UTC.
+
+```{r}
+project_git$author_datetimetz <- as.POSIXct(
+  project_git$author_datetimetz,
+  format = "%a %b %d %H:%M:%S %Y %z",
+  tz = "UTC"
+)
+```
+
+## Creating the Time Windows
+The analysis period starts at the time of `start_commit` and ends at the time of `end_commit`. `create_time_windows()` splits it into consecutive, non-overlapping windows of `size_days` days. A window includes its `start_datetime` and excludes its `end_datetime`. If the period is not a multiple of `size_days`, the last incomplete window is discarded, so no metric is calculated over a smaller interval.
+
+```{r}
+window_start_datetime <- get_date_from_commit_hash(project_git, window_start_commit)
+window_end_datetime <- get_date_from_commit_hash(project_git, window_end_commit)
+time_windows <- create_time_windows(window_start_datetime, window_end_datetime, window_size)
+head(time_windows) %>%
+  gt(auto_align = FALSE)
+```
+
+Every metric below has one row per author and time window. An author who did not communicate or commit in a window still has a row for it: counts are 0, and the average sentiment is NA. This way a drop in engagement is visible as zeros instead of a missing row, and all tables have the same windows.
+
+## Filter files
+We may also want to filter files to include only source code and exclude test files for example. We filter after creating the time windows, so a start or end commit that only changed filtered files can still be found.
+
+```{r}
+project_git <- project_git  %>%
+  filter_by_file_extension(file_extensions,"file_pathname")  %>% 
+  filter_by_filepath_substring(substring_filepath,"file_pathname")
+```
 
 # Engagement Metric
 
@@ -108,8 +163,9 @@ all_issue_or_pr_comments <- data.table::rbindlist(comment_dt_list, fill = TRUE)
 ```
 
 ```{r}
-# Ensure UTC timestamp type
-all_issue_or_pr_comments[, created_at := as.POSIXct(created_at, tz = "UTC")]
+# Ensure UTC timestamp type, keeping the time of day (created_at is e.g. 2024-04-20T03:32:55Z)
+all_issue_or_pr_comments[, created_at := as.POSIXct(created_at, tz = "UTC",
+                                                    format = "%Y-%m-%dT%H:%M:%SZ")]
 ```
 
 ```{r}
@@ -132,13 +188,13 @@ comments_preview %>%
 ```
 
 ## Obtaining the Output Table
-Here, we will define the rolling window as 90 days (around 3 months), which is the default value for the `lag` parameter in the `engagement_communication()` function. If you want to change the value of lag, you can do so by passing a different value in the function call. The output table will contain the number of messages sent by each developer in the past 90 days at each point in time, which is one way to measure their engagement with a project. Note that the `engagement_communication()` function can be used with any type of communication data, such as issue comments or pull request comments.
+We pass the time windows created above to `engagement_communication()`. To use windows of a different size, change `size_days` in the project configuration file. The output table contains the number of messages sent by each developer in each time window, which is one way to measure their engagement with a project. Messages outside the analysis period are not counted. Note that the `engagement_communication()` function can be used with any type of communication data, such as issue comments or pull request comments.
 
 ```{r}
 engagement_communication_output <- engagement_communication(
   timestamp = all_issue_or_pr_comments$created_at,
   author_login = all_issue_or_pr_comments$comment_user_login,
-  lag = lag
+  time_windows = time_windows
 )
 ``` 
 
@@ -151,11 +207,11 @@ head(engagement_communication_output)  %>%
 To visualize the output table as a time series, we can use the `ggplot2` package. Visualizing the `engagement_communication()` metric as a time series is useful in observing the engagement of an author over time through the number of messages they send. One way to think of it is that in conjunction with the productivity metrics, we can use the engagement metrics to understand if an author is becoming more or less engaged over time, with their sentiment scores reflecting such increase or decrease in engagement. Reminder that the data in the time series below covers the communication data we obtained from GitHub issue and PR comments since `2024-04-25` as explained in the previous section.
 
 ```{r fig.width=14, fig.height=8}
-ggplot(engagement_communication_output, aes(x = timestamp, y = message_count, color = author_login)) +
+ggplot(engagement_communication_output, aes(x = start_datetime, y = message_count, color = author_login)) +
   geom_point(alpha = 0.7) +
   geom_line() +
-  labs(title = paste0("Author Engagement on ", lag, "-day Rolling Window"),
-       x = "Date",
+  labs(title = paste0("Author Engagement on ", window_size, "-day Time Windows"),
+       x = "Window Start",
        y = "Number of Messages",
        color = "Author"
        ) +
@@ -165,7 +221,7 @@ ggplot(engagement_communication_output, aes(x = timestamp, y = message_count, co
 
 ## Sentiment
 
-Besides how often an author communicates, we can look at the tone of what they write. The `engagement_sentiment()` function averages the sentiment of each author's messages in the same kind of rolling window used above. It expects one row per message with a sentiment label stored as the string `negative`, `neutral` or `positive`. The labels are turned into -1, 0 and +1 only inside the function, so the stored data stays readable. Any other value, such as the legacy 0, 1, 2 encoding, stops the function with an error instead of being silently counted as neutral.
+Besides how often an author communicates, we can look at the tone of what they write. The `engagement_sentiment()` function averages the sentiment of each author's messages in the same time windows used above. A window in which an author wrote no message has an average of NA, which shows as a gap in the plot. It expects one row per message with a sentiment label stored as the string `negative`, `neutral` or `positive`. The labels are turned into -1, 0 and +1 only inside the function, so the stored data stays readable. Any other value, such as the legacy 0, 1, 2 encoding, stops the function with an error instead of being silently counted as neutral.
 
 The labels come from the sentiment classifier (see `sentiment_analysis.Rmd`). Set `sentiment_predictions_path` to the CSV with one row per message and the columns `created_at`, `comment_user_login` and `polarity`. If the file does not exist, the chunks below are skipped.
 
@@ -201,19 +257,19 @@ engagement_sentiment_output <- engagement_sentiment(
   datetimetz = sentiment_dt$created_at,
   user_name_email = sentiment_dt$comment_user_login,
   polarity = sentiment_dt$polarity,
-  lag = lag
+  time_windows = time_windows
 )
 head(engagement_sentiment_output)  %>%
   gt(auto_align = FALSE)
 ```
 
 ```{r eval = has_sentiment_data, fig.width=14, fig.height=8}
-ggplot(engagement_sentiment_output, aes(x = datetimetz, y = aggregate_polarity, color = user_name_email)) +
+ggplot(engagement_sentiment_output, aes(x = start_datetime, y = aggregate_polarity, color = user_name_email)) +
   geom_point(alpha = 0.7) +
   geom_line() +
   scale_y_continuous(limits = c(-1, 1)) +
-  labs(title = paste0("Author Sentiment on ", lag, "-day Rolling Window"),
-       x = "Date",
+  labs(title = paste0("Author Sentiment on ", window_size, "-day Time Windows"),
+       x = "Window Start",
        y = "Average Sentiment (-1 negative, +1 positive)",
        color = "Author"
        ) +
@@ -223,41 +279,12 @@ ggplot(engagement_sentiment_output, aes(x = datetimetz, y = aggregate_polarity, 
 
 # Productivity Metrics
 
-## Obtaining the Git Log
-Our first step is to parse the git log. Many of the variables in Kaiaulu are tables, which makes it easier to export and manually inspect the data at any step of the analysis.
-
-```{r}
-git_checkout(git_branch,git_repo_path)
-project_git <- parse_gitlog(perceval_path,git_repo_path)
-#project_git <- parse_gitlog(perceval_path,git_repo_path,save_path)
-#project_git <- readRDS(save_path)
-```
-
-## Filter files
-We may also want to filter files to include only source code and exclude test files for example. 
-
-```{r}
-project_git <- project_git  %>%
-  filter_by_file_extension(file_extensions,"file_pathname")  %>% 
-  filter_by_filepath_substring(substring_filepath,"file_pathname")
-```
-
 ## Obtaining the Output Tables
-We must first convert all timestamps to the same timezone. Here, we use UTC.
+Now, we can obtain the output tables from `productivity_author_commits()` and `productivity_author_churn()`, using the filtered git log and the same time windows. We will save them to a variable called `productivity_author_commits_output` and `productivity_author_churn_output` respectively.
 
 ```{r}
-project_git$author_datetimetz <- as.POSIXct(
-  project_git$author_datetimetz,
-  format = "%a %b %d %H:%M:%S %Y %z",
-  tz = "UTC"
-)
-```
-
-Now, we can obtain the output tables from `productivity_author_commits()` and `productivity_author_churn()`. We will save them to a variable called `productivity_author_commits_output` and `productivity_author_churn_output` respectively and keep the default value of lag to be 90 days (around 3 months) to define the rolling window. If you want to change the value of lag, you can do so by passing a different value in the function call. For example, if you want to use a 120-day (around 4 months) rolling window, you can set `lag = 120` in the function call.
-
-```{r}
-productivity_author_commits_output <- productivity_author_commits(project_git, lag = lag)
-productivity_author_churn_output <- productivity_author_churn(project_git, lag = lag)
+productivity_author_commits_output <- productivity_author_commits(project_git, time_windows)
+productivity_author_churn_output <- productivity_author_churn(project_git, time_windows)
 ```
 
 We'll show the head of the output tables for the two functions below.
@@ -276,13 +303,13 @@ To visualize the output tables as a time series, we can use the `ggplot2` packag
 
 ### Plotting the Time Series for All Authors
 
-The timeseries below shows the rolling window for author productivity by unique commits across all authors.
+The timeseries below shows the time windows for author productivity by unique commits across all authors.
 ```{r fig.width=14, fig.height=8}
-ggplot(productivity_author_commits_output, aes(x = author_datetimetz, y = author_total_commits, color = author_name_email)) +
+ggplot(productivity_author_commits_output, aes(x = start_datetime, y = author_total_commits, color = author_name_email)) +
     geom_point(alpha = 0.7) +
     geom_line() +
-    labs(title = paste0("Author Productivity on ", lag, "-day Rolling Window"),
-         x = "Date",
+    labs(title = paste0("Author Productivity on ", window_size, "-day Time Windows"),
+         x = "Window Start",
          y = "Number of Commits",
          color = "Author"
          ) +
@@ -290,13 +317,13 @@ ggplot(productivity_author_commits_output, aes(x = author_datetimetz, y = author
          theme(plot.title = element_text(hjust = 0.5))
 ```
 
-The timeseries below shows the rolling window for author productivity by churn across all authors.
+The timeseries below shows the time windows for author productivity by churn across all authors.
 ```{r fig.width=14, fig.height=8}
-ggplot(productivity_author_churn_output, aes(x = author_datetimetz, y = author_churn, color = author_name_email)) +
+ggplot(productivity_author_churn_output, aes(x = start_datetime, y = author_churn, color = author_name_email)) +
     geom_point(alpha = 0.7) +
     geom_line() +
-    labs(title = paste0("Author Productivity on ", lag, "-day Rolling Window"),
-         x = "Date",
+    labs(title = paste0("Author Productivity on ", window_size, "-day Time Windows"),
+         x = "Window Start",
          y = "Churn",
          color = "Author",
          ) +
@@ -305,52 +332,58 @@ ggplot(productivity_author_churn_output, aes(x = author_datetimetz, y = author_c
 ```
 
 # Comparing the Time Series of Different Engagement Metrics
-We can compare the time series of an author for all of the metrics across the rolling window. To do this, we will first select one author. Then, we will plot the metrics on the same graph to compare their trends over time.
+We can compare the time series of an author for all of the metrics. Because all metrics use the same time windows, their tables can be joined on `start_datetime` and `end_datetime`. To do this, we will first select one author. Then, we will plot the metrics on the same graph to compare their trends over time.
+
+Note the communication data identifies an author by their GitHub login, while the git log identifies them by name and e-mail, so the same author is selected by both below.
 
 ```{r fig.width=12, fig.height=7}
 one_author <- "Carlos Paradis <carlosviansi@gmail.com>"
 one_author_login <-"carlosparadis"
 
+window_columns <- c("start_datetime", "end_datetime")
+
 # Filter to one author for engagement communication
 engagement_dt <- engagement_communication_output[
   author_login == one_author_login,
-  .(author_datetimetz = timestamp, author_total_messages = message_count)
-][order(author_datetimetz)]
+  .(start_datetime, end_datetime, author_total_messages = message_count)
+]
 
 # Filter to one author for commits
 commits_dt <- productivity_author_commits_output[
   author_name_email == one_author,
-  .(author_datetimetz, author_total_commits)
-][order(author_datetimetz)]
+  .(start_datetime, end_datetime, author_total_commits)
+]
 
 # Filter to one author for churn
 churn_dt <- productivity_author_churn_output[
   author_name_email == one_author,
-  .(author_datetimetz, author_churn)
-][order(author_datetimetz)]
+  .(start_datetime, end_datetime, author_churn)
+]
 
-# Join on timestamp so all metrics share the same x-axis
-plot_dt <- merge(commits_dt, churn_dt, by = "author_datetimetz", all = TRUE)
-plot_dt <- merge(plot_dt, engagement_dt, by = "author_datetimetz", all = TRUE)
+# Join on the time windows so all metrics share the same x-axis.
+# all = TRUE keeps a window even if the author is missing from one of the tables
+# (e.g. they never commented in the analysis period), with NA for that metric.
+plot_dt <- merge(commits_dt, churn_dt, by = window_columns, all = TRUE)
+plot_dt <- merge(plot_dt, engagement_dt, by = window_columns, all = TRUE)
 
 # Make long table with panel grouping: (Commits + Communication) vs Churn
 plot_long <- rbindlist(list(
-  plot_dt[, .(author_datetimetz, metric = "Communication - Messages", value = author_total_messages, panel = "Commits + Communication")],
-  plot_dt[, .(author_datetimetz, metric = "Commits", value = author_total_commits, panel = "Commits + Communication")],
-  plot_dt[, .(author_datetimetz, metric = "Churn", value = author_churn, panel = "Churn")]
+  plot_dt[, .(start_datetime, metric = "Communication - Messages", value = author_total_messages, panel = "Commits + Communication")],
+  plot_dt[, .(start_datetime, metric = "Commits", value = author_total_commits, panel = "Commits + Communication")],
+  plot_dt[, .(start_datetime, metric = "Churn", value = author_churn, panel = "Churn")]
 ))
 
-# Return only rows with complete cases i.e. no missing values for plotting
+# Drop the metrics this author has no data for
 plot_long <- plot_long[complete.cases(plot_long)]
 
-ggplot(plot_long, aes(x = author_datetimetz, y = value, color = metric)) +
+ggplot(plot_long, aes(x = start_datetime, y = value, color = metric)) +
   geom_point(alpha = 0.7) +
   geom_line() +
   facet_wrap(~ panel, ncol = 1, scales = "free_y") +
   scale_x_datetime(date_breaks = "3 months", date_labels = "%b %Y") +
   labs(
-    title = paste0("Rolling Window Metrics on ", lag, "-day Time Window: ", one_author),
-    x = "Date",
+    title = paste0("Engagement and Productivity Metrics on ", window_size, "-day Time Windows: ", one_author),
+    x = "Window Start",
     y = "Count",
     color = "Metric"
   ) +

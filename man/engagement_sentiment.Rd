@@ -8,31 +8,34 @@ engagement_sentiment(
   datetimetz,
   user_name_email,
   polarity,
-  lag = 90,
+  time_windows,
   aggregate_func = mean
 )
 }
 \arguments{
-\item{datetimetz}{A POSIXct data table column indicating the timestamp of an author's message}
+\item{datetimetz}{A POSIXct vector with the time of each message}
 
-\item{user_name_email}{A data table column indicating the author of a message}
+\item{user_name_email}{A vector with the author of each message}
 
-\item{polarity}{A character data table column with the sentiment label of a message:
+\item{polarity}{A character vector with the sentiment label of each message:
 "negative", "neutral" or "positive". NA values are ignored by the aggregation.}
 
-\item{lag}{The number of days for each rolling window (90 day default)}
+\item{time_windows}{a data table with the columns `start_datetime` and `end_datetime`,
+obtained from \code{\link{create_time_windows}}. A message belongs to a window if
+start_datetime <= datetimetz < end_datetime.}
 
 \item{aggregate_func}{The aggregate function to apply to the polarity values in the windows.
-The default is mean, but it can be overridden. It must accept \code{na.rm}.}
+The default is mean, but it can be overridden. It must accept `na.rm`.}
 }
 \value{
-A data table with columns user_name_email, datetimetz (end of each window)
-and aggregate_polarity.
+A data table with the columns user_name_email | start_datetime | end_datetime | aggregate_polarity
 }
 \description{
-Apply an aggregate function to the sentiment (polarity) of each
-author's messages in consecutive, non-overlapping windows of \code{lag} days.
-Only complete windows are included, and windows without messages are skipped.
+Applies an aggregate function to the sentiment (polarity) of each
+author's messages in each time window of `time_windows`
+(see \code{\link{create_time_windows}}). Every author with at least one message in
+the analysis period gets one row per window. A window in which an author sent no
+message (or only messages without a label) has an `aggregate_polarity` of NA.
 
 The polarity labels must be the strings "negative", "neutral" or "positive".
 They are converted to -1, 0 and +1 before aggregation. Any other value,
@@ -44,6 +47,8 @@ Wouter Mulder (2025). Am I finished yet? A discovery of burnout and
 ragequits within open-source projects. (Master thesis, Jheronimus Academy of Data Science).
 }
 \seealso{
+\code{\link{create_time_windows}} to create `time_windows` from the project configuration file
+
 Other metrics:
 \code{\link[=commit_message_id_coverage]{commit_message_id_coverage()}},
 \code{\link[=engagement_communication]{engagement_communication()}},

@@ -387,6 +387,7 @@ reference:
   desc:  Provides different types of interval windows (e.g. release) for metric functions.
 - contents:
   - interval_commit_metric
+  - create_time_windows
   - get_date_from_commit_hash
   - process_gz_to_mbox_in_folder
   - parse_mbox_latest_date

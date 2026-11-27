@@ -225,8 +225,8 @@ analysis:
   # You can specify the intervals in 2 ways: window, or enumeration
   window:
     # If using gitlog, use start_commit and end_commit. Timestamp is inferred from gitlog
-    start_commit: 224a729f44f554af311ca52cf01b105ded87499b
-    end_commit: 74cd4d4835a02e01e310476c6776192ad0d97173
+    start_commit: 7e7afbad38fb927063ca3f2d271a9adbaeee925b
+    end_commit: 5bbdbb2834df02971e604cb20207f2d25e3acc56
     # Use datetime only if no gitlog is used in the analysis.
     #start_datetime: 2013-05-01 00:00:00
     #end_datetime: 2013-11-01 00:00:00

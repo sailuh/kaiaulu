@@ -4,24 +4,27 @@
 \alias{productivity_author_commits}
 \title{Productivity Author Commits Metric}
 \usage{
-productivity_author_commits(project_git, lag = 90)
+productivity_author_commits(project_git, time_windows)
 }
 \arguments{
-\item{project_git}{a parsed git log obtained from \code{\link{parse_gitlog}}}
+\item{project_git}{a parsed git log obtained from \code{\link{parse_gitlog}}, with
+`author_datetimetz` as POSIXct}
 
-\item{lag}{the number of days to look back for the rolling window (90 day default)}
+\item{time_windows}{a data table with the columns `start_datetime` and `end_datetime`,
+obtained from \code{\link{create_time_windows}}. A commit belongs to a window if
+start_datetime <= author_datetimetz < end_datetime.}
 }
 \value{
-a three column data.table of the form author_name_email | author_datetimetz | author_total_commits.
-For each row (each timestamp in author_datetimetz), author_total_commits is the number of unique 
-commits by that author in the preceding number of `lag` days, ending at that timestamp.
+a data table with the columns author_name_email | start_datetime | end_datetime | author_total_commits
 }
 \description{
-Counts the unique number of commits per author in a rolling window based on
-a project's git log.
+Counts the unique number of commits per author in each time window
+of `time_windows` (see \code{\link{create_time_windows}}), based on a project's git log.
+Every author with at least one commit in the analysis period gets one row per window.
+A window in which an author made no commit has an `author_total_commits` of 0.
 }
 \seealso{
-\code{\link{parse_gitlog}}
+\code{\link{parse_gitlog}}, \code{\link{create_time_windows}}
 
 Other metrics:
 \code{\link[=commit_message_id_coverage]{commit_message_id_coverage()}},

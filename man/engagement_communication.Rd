@@ -4,24 +4,34 @@
 \alias{engagement_communication}
 \title{Engagement Communication Metric}
 \usage{
-engagement_communication(timestamp, author_login, lag = 90)
+engagement_communication(timestamp, author_login, time_windows)
 }
 \arguments{
-\item{timestamp}{a data table column indicating the POSIXct timestamp of an author's message}
+\item{timestamp}{a POSIXct vector with the time of each message}
 
-\item{author_login}{a data table column indicating the author of a message}
+\item{author_login}{a vector with the author of each message}
 
-\item{lag}{the number of days since an author's last message}
+\item{time_windows}{a data table with the columns `start_datetime` and `end_datetime`,
+obtained from \code{\link{create_time_windows}}. A message belongs to a window if
+start_datetime <= timestamp < end_datetime.}
+}
+\value{
+a data table with the columns author_login | start_datetime | end_datetime | message_count
 }
 \description{
-Uses a rolling window of 90 days to check, for each 90-day window, how many times
-an author communicated via a message.
+Counts how many messages each author sent in each time window of
+`time_windows` (see \code{\link{create_time_windows}}). Every author with at least
+one message in the analysis period gets one row per window, so the output of all
+engagement and productivity metrics share the same windows. A window in which an
+author sent no message has a `message_count` of 0.
 }
 \references{
 Wouter Mulder (2025). Am I finished yet? A discovery of burnout and
 ragequits within open-source projects. (Master thesis, Jheronimus Academy of Data Science).
 }
 \seealso{
+\code{\link{create_time_windows}} to create `time_windows` from the project configuration file
+
 Other metrics:
 \code{\link[=commit_message_id_coverage]{commit_message_id_coverage()}},
 \code{\link[=engagement_sentiment]{engagement_sentiment()}},

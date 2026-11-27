@@ -184,107 +184,67 @@ commit_message_id_coverage <- function(git_log,commit_message_id_regex){
 
 #' Engagement Communication Metric
 #'
-#' @description Uses a rolling window of 90 days to check, for each 90-day window, how many times
-#' an author communicated via a message.
-#' @param timestamp a data table column indicating the POSIXct timestamp of an author's message
-#' @param author_login a data table column indicating the author of a message
-#' @param lag the number of days since an author's last message
+#' @description Counts how many messages each author sent in each time window of
+#' `time_windows` (see \code{\link{create_time_windows}}). Every author with at least
+#' one message in the analysis period gets one row per window, so the output of all
+#' engagement and productivity metrics share the same windows. A window in which an
+#' author sent no message has a `message_count` of 0.
+#' @param timestamp a POSIXct vector with the time of each message
+#' @param author_login a vector with the author of each message
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}. A message belongs to a window if
+#' start_datetime <= timestamp < end_datetime.
+#' @return a data table with the columns author_login | start_datetime | end_datetime | message_count
 #' @export
 #' @family metrics
+#' @seealso \code{\link{create_time_windows}} to create `time_windows` from the project configuration file
 #' @references Wouter Mulder (2025). Am I finished yet? A discovery of burnout and
 #' ragequits within open-source projects. (Master thesis, Jheronimus Academy of Data Science).
-engagement_communication <- function(timestamp, author_login, lag = 90) {
-  # Extract timezone attribute from POSIXct timestamp vector
-  # timestamp should be POSIXct; tz_val becomes a character string (e.g., "UTC")
-  tz_val <- attr(timestamp, "tzone")
+engagement_communication <- function(timestamp, author_login, time_windows) {
+  window_id <- message_count <- NULL # due to NSE notes in R CMD check
 
-  # Create data table
   dt <- data.table::data.table(
-    timestamp = as.POSIXct(timestamp, tz = tz_val),
-    author_login = author_login
+    author_login = author_login,
+    window_id = time_window_id(timestamp, time_windows)
   )
+  dt <- dt[!is.na(window_id)]
 
-  # Order data
-  data.table::setorder(dt, author_login, timestamp)
-
-  # For each author, implement a rolling window:
-  # Create consecutive non-overlapping windows of lag days and count messages in each
-  result <- dt[, {
-    all_times <- timestamp
-    
-    if (length(all_times) == 0) {
-      return(data.table::data.table(
-        timestamp = as.POSIXct(character(), tz = tz_val),
-        message_count = integer()
-      ))
-    }
-    
-    min_time <- min(all_times, na.rm = TRUE)
-    max_time <- max(all_times, na.rm = TRUE)
-    
-    # Create window boundaries using a list of data.tables to preserve POSIXct class
-    window_results <- list()
-    current_start <- min_time
-    
-    while (current_start < max_time) {
-      current_end <- stringi::stri_datetime_add(
-        current_start,
-        value = lag,
-        units = "days",
-        tz = tz_val
-      )
-      
-      # Count messages in this window [current_start, current_end)
-      # Only include complete windows
-      if (current_end <= max_time) {
-        count <- sum(all_times >= current_start & all_times < current_end, na.rm = TRUE)
-        window_results[[length(window_results) + 1]] <- data.table::data.table(
-          timestamp = current_end,
-          message_count = as.integer(count)
-        )
-      }
-      
-      current_start <- current_end
-    }
-    
-    if (length(window_results) > 0) {
-      data.table::rbindlist(window_results)
-    } else {
-      data.table::data.table(
-        timestamp = as.POSIXct(character(), tz = tz_val),
-        message_count = integer()
-      )
-    }
-
-  }, by = .(author_login)]
+  result <- dt[, .(message_count = .N), by = .(author_login, window_id)]
+  result <- expand_author_time_windows(result, "author_login", time_windows)
+  result[is.na(message_count), message_count := 0L]
 
   return(result[])
 }
 
 #' Engagement Sentiment Metric
 #'
-#' @description Apply an aggregate function to the sentiment (polarity) of each
-#' author's messages in consecutive, non-overlapping windows of `lag` days.
-#' Only complete windows are included, and windows without messages are skipped.
+#' @description Applies an aggregate function to the sentiment (polarity) of each
+#' author's messages in each time window of `time_windows`
+#' (see \code{\link{create_time_windows}}). Every author with at least one message in
+#' the analysis period gets one row per window. A window in which an author sent no
+#' message (or only messages without a label) has an `aggregate_polarity` of NA.
 #'
 #' The polarity labels must be the strings "negative", "neutral" or "positive".
 #' They are converted to -1, 0 and +1 before aggregation. Any other value,
 #' including the legacy integer encoding (0, 1, 2), stops with an error instead of
 #' being silently counted as neutral.
-#' @param datetimetz A POSIXct data table column indicating the timestamp of an author's message
-#' @param user_name_email A data table column indicating the author of a message
-#' @param polarity A character data table column with the sentiment label of a message:
+#' @param datetimetz A POSIXct vector with the time of each message
+#' @param user_name_email A vector with the author of each message
+#' @param polarity A character vector with the sentiment label of each message:
 #' "negative", "neutral" or "positive". NA values are ignored by the aggregation.
-#' @param lag The number of days for each rolling window (90 day default)
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}. A message belongs to a window if
+#' start_datetime <= datetimetz < end_datetime.
 #' @param aggregate_func The aggregate function to apply to the polarity values in the windows.
 #' The default is mean, but it can be overridden. It must accept `na.rm`.
-#' @return A data table with columns user_name_email, datetimetz (end of each window)
-#' and aggregate_polarity.
+#' @return A data table with the columns user_name_email | start_datetime | end_datetime | aggregate_polarity
 #' @export
 #' @family metrics
+#' @seealso \code{\link{create_time_windows}} to create `time_windows` from the project configuration file
 #' @references Wouter Mulder (2025). Am I finished yet? A discovery of burnout and
 #' ragequits within open-source projects. (Master thesis, Jheronimus Academy of Data Science).
-engagement_sentiment <- function(datetimetz, user_name_email, polarity, lag = 90, aggregate_func = mean) {
+engagement_sentiment <- function(datetimetz, user_name_email, polarity, time_windows, aggregate_func = mean) {
+  window_id <- aggregate_polarity <- NULL # due to NSE notes in R CMD check
 
   # Labels are stored as strings. Numbers are only generated here, on the fly.
   valid_labels <- c("negative", "neutral", "positive")
@@ -305,247 +265,125 @@ engagement_sentiment <- function(datetimetz, user_name_email, polarity, lag = 90
                                         polarity == "negative", -1,
                                         polarity == "neutral", 0)
 
-  # Extract timezone attribute from POSIXct datetimetz vector
-  # datetimetz should be POSIXct; tz_val becomes a character string (e.g., "UTC")
-  tz_val <- attr(datetimetz, "tzone")
-  if (is.null(tz_val) || tz_val == "") tz_val <- "UTC"
-
-  # Create data table
   dt <- data.table::data.table(
-    datetimetz = as.POSIXct(datetimetz, tz = tz_val),
     user_name_email = user_name_email,
+    window_id = time_window_id(datetimetz, time_windows),
     polarity = numeric_polarity
   )
+  dt <- dt[!is.na(window_id)]
 
-  # Order data
-  data.table::setorder(dt, user_name_email, datetimetz)
-
-  # Rolling window: create consecutive non-overlapping windows of lag days
-  result <- dt[, {
-    all_times <- datetimetz
-    all_polarity_values <- polarity
-
-    min_time <- min(all_times, na.rm = TRUE)
-    max_time <- max(all_times, na.rm = TRUE)
-
-    # Create window boundaries using a list of data.tables to preserve POSIXct class
-    window_results <- list()
-    current_start <- min_time
-
-    while (current_start < max_time) {
-      current_end <- stringi::stri_datetime_add(
-        current_start,
-        value = lag,
-        units = "days",
-        tz = tz_val
-      )
-
-      # Get polarity values in this window [current_start, current_end)
-      # Only include complete windows
-      if (current_end <= max_time) {
-        idx <- all_times >= current_start & all_times < current_end
-
-        if (any(idx)) {
-          agg_value <- aggregate_func(all_polarity_values[idx], na.rm = TRUE)
-          window_results[[length(window_results) + 1]] <- data.table::data.table(
-            datetimetz = current_end,
-            aggregate_polarity = agg_value
-          )
-        }
-      }
-
-      current_start <- current_end
-    }
-
-    if (length(window_results) > 0) {
-      data.table::rbindlist(window_results)
-    } else {
-      data.table::data.table(
-        datetimetz = as.POSIXct(character(), tz = tz_val),
-        aggregate_polarity = numeric()
-      )
-    }
-
-  }, by = .(user_name_email)]
+  result <- dt[, .(aggregate_polarity = if (all(is.na(polarity))) NA_real_
+                   else as.numeric(aggregate_func(polarity, na.rm = TRUE))),
+               by = .(user_name_email, window_id)]
+  result <- expand_author_time_windows(result, "user_name_email", time_windows)
 
   return(result[])
 }
 
 #' Productivity Author Commits Metric
 #'
-#' @description Counts the unique number of commits per author in a rolling window based on
-#' a project's git log.
-#' @param project_git a parsed git log obtained from \code{\link{parse_gitlog}}
-#' @param lag the number of days to look back for the rolling window (90 day default)
-#' @return a three column data.table of the form author_name_email | author_datetimetz | author_total_commits.
-#' For each row (each timestamp in author_datetimetz), author_total_commits is the number of unique 
-#' commits by that author in the preceding number of `lag` days, ending at that timestamp.
+#' @description Counts the unique number of commits per author in each time window
+#' of `time_windows` (see \code{\link{create_time_windows}}), based on a project's git log.
+#' Every author with at least one commit in the analysis period gets one row per window.
+#' A window in which an author made no commit has an `author_total_commits` of 0.
+#' @param project_git a parsed git log obtained from \code{\link{parse_gitlog}}, with
+#' `author_datetimetz` as POSIXct
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}. A commit belongs to a window if
+#' start_datetime <= author_datetimetz < end_datetime.
+#' @return a data table with the columns author_name_email | start_datetime | end_datetime | author_total_commits
 #' @export
 #' @family metrics
-#' @seealso \code{\link{parse_gitlog}}
-productivity_author_commits <- function(project_git, lag = 90) {
-  author_name_email <- author_datetimetz <- commit_hash <- NULL # due to NSE notes in R CMD check
+#' @seealso \code{\link{parse_gitlog}}, \code{\link{create_time_windows}}
+productivity_author_commits <- function(project_git, time_windows) {
+  author_name_email <- author_datetimetz <- commit_hash <- window_id <- author_total_commits <- NULL # due to NSE notes in R CMD check
 
-  # Extract timezone attribute from POSIXct author_datetimetz column
-  # author_datetimetz should be POSIXct; tz_val becomes a character string (e.g., "UTC")
-  tz_val <- attr(project_git$author_datetimetz, "tzone")
+  dt <- data.table::as.data.table(project_git)[, .(author_name_email, author_datetimetz, commit_hash)]
+  dt[, window_id := time_window_id(author_datetimetz, time_windows)]
+  dt <- dt[!is.na(window_id)]
 
-  # Coerce project_git to a data.table
-  dt <- data.table::as.data.table(project_git)[, .(
-    author_name_email,
-    author_datetimetz = as.POSIXct(author_datetimetz, tz = tz_val),
-    commit_hash
-  )]
-
-  # Order rows by author_name_email and author_datetimetz in ascending order
-  data.table::setorder(dt, author_name_email, author_datetimetz)
-
-  # Rolling window: create consecutive non-overlapping windows of lag days
-  result <- dt[, {
-    all_times <- author_datetimetz
-    all_hashes <- commit_hash
-    
-    if (length(all_times) == 0) {
-      return(data.table::data.table(
-        author_datetimetz = as.POSIXct(character(), tz = tz_val),
-        author_total_commits = integer()
-      ))
-    }
-    
-    min_time <- min(all_times, na.rm = TRUE)
-    max_time <- max(all_times, na.rm = TRUE)
-    
-    # Create window boundaries using a list of data.tables to preserve POSIXct class
-    window_results <- list()
-    current_start <- min_time
-    
-    while (current_start < max_time) {
-      current_end <- stringi::stri_datetime_add(
-        current_start,
-        value = lag,
-        units = "days",
-        tz = tz_val
-      )
-      
-      # Get unique commits in this window [current_start, current_end)
-      # Only include complete windows
-      if (current_end <= max_time) {
-        idx <- all_times >= current_start & all_times < current_end
-        unique_commits <- data.table::uniqueN(all_hashes[idx])
-        
-        if (any(idx)) {
-          window_results[[length(window_results) + 1]] <- data.table::data.table(
-            author_datetimetz = current_end,
-            author_total_commits = as.integer(unique_commits)
-          )
-        }
-      }
-      
-      current_start <- current_end
-    }
-    
-    if (length(window_results) > 0) {
-      data.table::rbindlist(window_results)
-    } else {
-      data.table::data.table(
-        author_datetimetz = as.POSIXct(character(), tz = tz_val),
-        author_total_commits = integer()
-      )
-    }
-  }, by = .(author_name_email)]
+  result <- dt[, .(author_total_commits = data.table::uniqueN(commit_hash)),
+               by = .(author_name_email, window_id)]
+  result <- expand_author_time_windows(result, "author_name_email", time_windows)
+  result[is.na(author_total_commits), author_total_commits := 0L]
 
   return(result[])
 }
 
 #' Productivity Author Churn Metric
 #'
-#' @description Calculates the churn per author in a rolling window based on a project's git log.
-#' @param project_git a parsed git log obtained from \code{\link{parse_gitlog}}
-#' @param lag the number of days to look back for the rolling window (90 day default)
-#' @return a five column data.table of the form author_name_email | author_datetimetz | lines_added | 
-#' lines_removed | author_churn. 
-#' At each timestamp, the lines_added, lines_removed, and author_churn are the totals across all rows 
-#' for that author within the prior `lag` days, ending at that timestamp.
+#' @description Calculates the lines added, lines removed and churn per author in each
+#' time window of `time_windows` (see \code{\link{create_time_windows}}), based on a
+#' project's git log. Every author with at least one commit in the analysis period gets
+#' one row per window. A window in which an author made no commit has 0 in all three columns.
+#' @param project_git a parsed git log obtained from \code{\link{parse_gitlog}}, with
+#' `author_datetimetz` as POSIXct
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}. A commit belongs to a window if
+#' start_datetime <= author_datetimetz < end_datetime.
+#' @return a data table with the columns author_name_email | start_datetime | end_datetime |
+#' lines_added | lines_removed | author_churn
 #' @export
 #' @family metrics
-#' @seealso \code{\link{parse_gitlog}} to obtain additions and deletions from gitlog
-productivity_author_churn <- function(project_git, lag = 90) {
+#' @seealso \code{\link{parse_gitlog}}, \code{\link{create_time_windows}}
+productivity_author_churn <- function(project_git, time_windows) {
   author_name_email <- author_datetimetz <- lines_added <- lines_removed <- churn <- NULL # due to NSE notes in R CMD check
+  window_id <- author_churn <- NULL # due to NSE notes in R CMD check
 
   # Add churn per commit per file row (and filter out "-" rows)
   dt <- metric_churn_per_commit_per_file(data.table::as.data.table(project_git))
+  dt[, window_id := time_window_id(author_datetimetz, time_windows)]
+  dt <- dt[!is.na(window_id)]
 
-  # Extract timezone attribute from POSIXct author_datetimetz column
-  # author_datetimetz should be POSIXct; tz_val becomes a character string (e.g., "UTC")
-  tz_val <- attr(dt$author_datetimetz, "tzone")
-
-  dt[, author_datetimetz := as.POSIXct(author_datetimetz, tz = tz_val)]
-
-  # Order rows by author_name_email and author_datetimetz in ascending order
-  data.table::setorder(dt, author_name_email, author_datetimetz)
-
-  # Rolling window: create consecutive non-overlapping windows of lag days
-  result <- dt[, {
-    all_times <- author_datetimetz
-    all_added <- lines_added
-    all_removed <- lines_removed
-    all_churn <- churn
-    
-    if (length(all_times) == 0) {
-      return(data.table::data.table(
-        author_datetimetz = as.POSIXct(character(), tz = tz_val),
-        lines_added = numeric(),
-        lines_removed = numeric(),
-        author_churn = numeric()
-      ))
-    }
-    
-    min_time <- min(all_times, na.rm = TRUE)
-    max_time <- max(all_times, na.rm = TRUE)
-    
-    # Create window boundaries and sum churn metrics in each
-    window_results <- list()
-    current_start <- min_time
-    
-    while (current_start < max_time) {
-      current_end <- stringi::stri_datetime_add(
-        current_start,
-        value = lag,
-        units = "days",
-        tz = tz_val
-      )
-      
-      # Get churn metrics in this window [current_start, current_end)
-      # Only include complete windows
-      if (current_end <= max_time) {
-        idx <- all_times >= current_start & all_times < current_end
-        
-        if (any(idx)) {
-          window_results[[length(window_results) + 1]] <- data.table::data.table(
-            author_datetimetz = current_end,
-            lines_added = sum(as.numeric(all_added[idx]), na.rm = TRUE),
-            lines_removed = sum(as.numeric(all_removed[idx]), na.rm = TRUE),
-            author_churn = sum(all_churn[idx], na.rm = TRUE)
-          )
-        }
-      }
-      
-      current_start <- current_end
-    }
-    
-    if (length(window_results) > 0) {
-      data.table::rbindlist(window_results)
-    } else {
-      data.table::data.table(
-        author_datetimetz = as.POSIXct(character(), tz = tz_val),
-        lines_added = numeric(),
-        lines_removed = numeric(),
-        author_churn = numeric()
-      )
-    }
-  }, by = .(author_name_email)]
+  result <- dt[, .(lines_added = sum(as.numeric(lines_added), na.rm = TRUE),
+                   lines_removed = sum(as.numeric(lines_removed), na.rm = TRUE),
+                   author_churn = sum(churn, na.rm = TRUE)),
+               by = .(author_name_email, window_id)]
+  result <- expand_author_time_windows(result, "author_name_email", time_windows)
+  result[is.na(lines_added), lines_added := 0]
+  result[is.na(lines_removed), lines_removed := 0]
+  result[is.na(author_churn), author_churn := 0]
 
   return(result[])
+}
+
+# Returns, for each datetime, the row number of the window in `time_windows`
+# it falls in (start_datetime <= datetime < end_datetime), or NA if it falls in none.
+time_window_id <- function(datetimes, time_windows) {
+  if (!all(c("start_datetime", "end_datetime") %in% names(time_windows))) {
+    stop("time_windows must have the columns start_datetime and end_datetime. ",
+         "See create_time_windows().")
+  }
+  if (!inherits(datetimes, "POSIXct")) {
+    stop("datetimes must be POSIXct. Got values of type '", class(datetimes)[1], "'.")
+  }
+  window_id <- rep(NA_integer_, length(datetimes))
+  for (i in seq_len(nrow(time_windows))) {
+    in_window <- !is.na(datetimes) &
+      datetimes >= time_windows$start_datetime[i] &
+      datetimes < time_windows$end_datetime[i]
+    window_id[in_window] <- i
+  }
+  return(window_id)
+}
+
+# Expands a per author and window table (with a window_id column) to one row per
+# author and window in `time_windows`, replacing window_id with start_datetime and
+# end_datetime. Windows the author had no row in get NA in the value columns.
+expand_author_time_windows <- function(author_window_values, author_column, time_windows) {
+  window_id <- NULL # due to NSE notes in R CMD check
+  authors <- sort(unique(author_window_values[[author_column]]))
+  all_rows <- data.table::CJ(author = authors, window_id = seq_len(nrow(time_windows)))
+  data.table::setnames(all_rows, "author", author_column)
+
+  result <- merge(all_rows, author_window_values,
+                  by = c(author_column, "window_id"), all.x = TRUE, sort = FALSE)
+  result[, `:=`(start_datetime = time_windows$start_datetime[window_id],
+                end_datetime = time_windows$end_datetime[window_id])]
+  data.table::setorderv(result, c(author_column, "window_id"))
+  value_columns <- setdiff(names(author_window_values), c(author_column, "window_id"))
+  result <- result[, c(author_column, "start_datetime", "end_datetime", value_columns), with = FALSE]
+  return(result)
 }
 
 # Various imports

@@ -4,24 +4,28 @@
 \alias{productivity_author_churn}
 \title{Productivity Author Churn Metric}
 \usage{
-productivity_author_churn(project_git, lag = 90)
+productivity_author_churn(project_git, time_windows)
 }
 \arguments{
-\item{project_git}{a parsed git log obtained from \code{\link{parse_gitlog}}}
+\item{project_git}{a parsed git log obtained from \code{\link{parse_gitlog}}, with
+`author_datetimetz` as POSIXct}
 
-\item{lag}{the number of days to look back for the rolling window (90 day default)}
+\item{time_windows}{a data table with the columns `start_datetime` and `end_datetime`,
+obtained from \code{\link{create_time_windows}}. A commit belongs to a window if
+start_datetime <= author_datetimetz < end_datetime.}
 }
 \value{
-a five column data.table of the form author_name_email | author_datetimetz | lines_added | 
-lines_removed | author_churn. 
-At each timestamp, the lines_added, lines_removed, and author_churn are the totals across all rows 
-for that author within the prior `lag` days, ending at that timestamp.
+a data table with the columns author_name_email | start_datetime | end_datetime |
+lines_added | lines_removed | author_churn
 }
 \description{
-Calculates the churn per author in a rolling window based on a project's git log.
+Calculates the lines added, lines removed and churn per author in each
+time window of `time_windows` (see \code{\link{create_time_windows}}), based on a
+project's git log. Every author with at least one commit in the analysis period gets
+one row per window. A window in which an author made no commit has 0 in all three columns.
 }
 \seealso{
-\code{\link{parse_gitlog}} to obtain additions and deletions from gitlog
+\code{\link{parse_gitlog}}, \code{\link{create_time_windows}}
 
 Other metrics:
 \code{\link[=commit_message_id_coverage]{commit_message_id_coverage()}},
