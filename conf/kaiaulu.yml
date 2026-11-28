@@ -132,6 +132,7 @@ filter:
        - "jenkins@builds.apache.org"
        - "bot"
        - "Hudson"
+       - "codecov-commenter"
 
 
 # Third Party Tools Configuration #
