@@ -22,7 +22,9 @@ Calculates the number of commits from the git log which contains the message id.
 \code{\link{parse_gitlog}} to obtain additions and deletions from gitlog
 
 Other metrics:
+\code{\link[=engagement_code_reviews]{engagement_code_reviews()}},
 \code{\link[=engagement_communication]{engagement_communication()}},
+\code{\link[=engagement_initiating_responding]{engagement_initiating_responding()}},
 \code{\link[=engagement_sentiment]{engagement_sentiment()}},
 \code{\link[=metric_churn]{metric_churn()}},
 \code{\link[=metric_churn_per_commit_interval]{metric_churn_per_commit_interval()}},

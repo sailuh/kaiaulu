@@ -347,6 +347,116 @@ productivity_author_churn <- function(project_git, time_windows) {
   return(result[])
 }
 
+#' Initiating versus Responding per Time Window
+#'
+#' @description Counts, for each author and time window of `time_windows`
+#' (see \code{\link{create_time_windows}}), how many issues and pull requests the
+#' author opened (`initiated_count`) and how many comments the author posted on
+#' issues and pull requests opened by someone else (`responded_count`). Comments on
+#' an issue or pull request the author opened are counted in neither column.
+#' Every author with at least one count in the analysis period gets one row per
+#' window, and a window without activity has a count of 0.
+#'
+#' Comments whose issue or pull request is not in `issues` are not counted, since
+#' who opened it is unknown. Use the issues of the whole project history, not only
+#' those of the analysis period.
+#' @param issues a data table of issues and pull requests, as returned by
+#' \code{\link{github_parse_project_issue}} (the GitHub issues endpoint lists both).
+#' It needs the columns `url`, `issue_user_login` and `created_at` (POSIXct).
+#' @param comments a data table of issue and pull request comments, as returned by
+#' \code{\link{github_parse_project_issue_or_pr_comments}}. It needs the columns
+#' `issue_url`, `comment_user_login` and `created_at` (POSIXct).
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}.
+#' @return a data table with the columns author_login | start_datetime | end_datetime |
+#' initiated_count | responded_count
+#' @export
+#' @family metrics
+#' @seealso \code{\link{create_time_windows}} to create `time_windows` from the project configuration file
+engagement_initiating_responding <- function(issues, comments, time_windows) {
+  window_id <- author_login <- opener_login <- initiated_count <- responded_count <- NULL # due to NSE notes in R CMD check
+  check_required_columns(issues, c("url", "issue_user_login", "created_at"), "issues")
+  check_required_columns(comments, c("issue_url", "comment_user_login", "created_at"), "comments")
+
+  initiated <- data.table::data.table(
+    author_login = issues$issue_user_login,
+    window_id = time_window_id(issues$created_at, time_windows)
+  )
+  initiated <- initiated[!is.na(window_id), .(initiated_count = .N), by = .(author_login, window_id)]
+
+  openers <- unique(data.table::data.table(issue_url = issues$url,
+                                           opener_login = issues$issue_user_login))
+  responses <- merge(data.table::data.table(issue_url = comments$issue_url,
+                                            author_login = comments$comment_user_login,
+                                            created_at = comments$created_at),
+                     openers, by = "issue_url")
+  responses <- responses[author_login != opener_login]
+  responses[, window_id := time_window_id(created_at, time_windows)]
+  responded <- responses[!is.na(window_id), .(responded_count = .N), by = .(author_login, window_id)]
+
+  result <- merge(initiated, responded, by = c("author_login", "window_id"), all = TRUE)
+  result <- expand_author_time_windows(result, "author_login", time_windows)
+  result[is.na(initiated_count), initiated_count := 0L]
+  result[is.na(responded_count), responded_count := 0L]
+
+  return(result[])
+}
+
+#' Code Reviews of Others' Pull Requests per Time Window
+#'
+#' @description Counts, for each reviewer and time window of `time_windows`
+#' (see \code{\link{create_time_windows}}), how many reviews the reviewer submitted
+#' on pull requests opened by someone else. Each submitted review counts once,
+#' whatever its state (approved, changes requested or commented). Reviews that were
+#' not submitted (no `submitted_at`) and reviews on the reviewer's own pull request
+#' are not counted. Every reviewer with at least one review in the analysis period
+#' gets one row per window, and a window without reviews has a count of 0.
+#'
+#' Reviews whose pull request is not in `issues` are not counted, since who opened
+#' it is unknown.
+#' @param reviews a data table of pull request reviews, as returned by
+#' \code{\link{github_parse_project_pull_request_reviews}}. It needs the columns
+#' `reviewer`, `submitted_at` (POSIXct) and `pull_request_url`.
+#' @param issues a data table of issues and pull requests, as returned by
+#' \code{\link{github_parse_project_issue}}. It needs the columns `issue_number`
+#' and `issue_user_login`. A pull request has the same number as an issue.
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}.
+#' @return a data table with the columns author_login | start_datetime | end_datetime | review_count
+#' @export
+#' @family metrics
+#' @seealso \code{\link{create_time_windows}} to create `time_windows` from the project configuration file
+engagement_code_reviews <- function(reviews, issues, time_windows) {
+  window_id <- author_login <- opener_login <- review_count <- submitted_at <- NULL # due to NSE notes in R CMD check
+  check_required_columns(reviews, c("reviewer", "submitted_at", "pull_request_url"), "reviews")
+  check_required_columns(issues, c("issue_number", "issue_user_login"), "issues")
+
+  openers <- unique(data.table::data.table(issue_number = as.integer(issues$issue_number),
+                                           opener_login = issues$issue_user_login))
+  reviews_dt <- data.table::data.table(
+    author_login = reviews$reviewer,
+    submitted_at = reviews$submitted_at,
+    issue_number = as.integer(stringi::stri_extract_last_regex(reviews$pull_request_url, "[0-9]+$"))
+  )
+  reviews_dt <- merge(reviews_dt[!is.na(submitted_at)], openers, by = "issue_number")
+  reviews_dt <- reviews_dt[author_login != opener_login]
+  reviews_dt[, window_id := time_window_id(submitted_at, time_windows)]
+  result <- reviews_dt[!is.na(window_id), .(review_count = .N), by = .(author_login, window_id)]
+
+  result <- expand_author_time_windows(result, "author_login", time_windows)
+  result[is.na(review_count), review_count := 0L]
+
+  return(result[])
+}
+
+# Stops with a message naming the missing columns of `dt`.
+check_required_columns <- function(dt, required_columns, table_name) {
+  missing_columns <- setdiff(required_columns, names(dt))
+  if (length(missing_columns) > 0) {
+    stop(table_name, " is missing the columns: ", paste(missing_columns, collapse = ", "))
+  }
+}
+
 # Returns, for each datetime, the row number of the window in `time_windows`
 # it falls in (start_datetime <= datetime < end_datetime), or NA if it falls in none.
 time_window_id <- function(datetimes, time_windows) {

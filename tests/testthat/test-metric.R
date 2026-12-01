@@ -153,3 +153,60 @@ test_that("productivity author churn sums churn per window, keeping empty window
   expect_equal(author_a$author_churn, c(6, 0, 2))
   expect_equal(result[author_name_email == "Author B <b@example.com>"]$author_churn, c(0, 4, 0))
 })
+
+# Issues and pull requests (the GitHub issues endpoint lists both):
+# #1 opened by alice in window 1, #2 opened by bob in window 2,
+# #3 opened by alice before the analysis period.
+issue_url <- function(number) paste0("https://api.github.com/repos/o/r/issues/", number)
+gh_issues <- data.table(url = issue_url(1:3),
+                        issue_number = 1:3,
+                        issue_user_login = c("alice", "bob", "alice"),
+                        created_at = as.POSIXct(c("2024-01-05", "2024-02-05", "2023-12-01"), tz = "UTC"))
+
+test_that("initiating versus responding counts opened threads and comments on others' threads", {
+  gh_comments <- data.table(
+    issue_url = issue_url(c(1, 1, 2, 3, 9)),
+    # bob answers alice's #1, alice comments on her own #1, alice answers bob's #2,
+    # bob answers alice's #3 (opened before the period), carol comments on #9 (unknown thread)
+    comment_user_login = c("bob", "alice", "alice", "bob", "carol"),
+    created_at = as.POSIXct(c("2024-01-06", "2024-01-07", "2024-02-06", "2024-03-05", "2024-01-08"), tz = "UTC"))
+
+  result <- engagement_initiating_responding(gh_issues, gh_comments, time_windows)
+
+  # carol is not counted, since who opened #9 is unknown
+  expect_equal(sort(unique(result$author_login)), c("alice", "bob"))
+  expect_equal(nrow(result), 2 * 3)
+  alice <- result[author_login == "alice"]
+  expect_equal(alice$initiated_count, c(1L, 0L, 0L))
+  # The comment on her own #1 is not a response
+  expect_equal(alice$responded_count, c(0L, 1L, 0L))
+  bob <- result[author_login == "bob"]
+  expect_equal(bob$initiated_count, c(0L, 1L, 0L))
+  expect_equal(bob$responded_count, c(1L, 0L, 1L))
+})
+
+test_that("initiating versus responding stops on missing columns", {
+  expect_error(engagement_initiating_responding(gh_issues[, .(url, created_at)],
+                                                data.table(issue_url = character(0),
+                                                           comment_user_login = character(0),
+                                                           created_at = as.POSIXct(character(0), tz = "UTC")),
+                                                time_windows),
+               "issue_user_login")
+})
+
+test_that("code reviews counts submitted reviews on others' pull requests", {
+  pull_url <- function(number) paste0("https://api.github.com/repos/o/r/pulls/", number)
+  gh_reviews <- data.table(
+    # bob reviews alice's #1 twice, alice reviews her own #1, alice reviews bob's #2,
+    # bob leaves a pending review on #3 (never submitted)
+    reviewer = c("bob", "bob", "alice", "alice", "bob"),
+    submitted_at = as.POSIXct(c("2024-01-06", "2024-03-02", "2024-01-07", "2024-02-06", NA), tz = "UTC"),
+    pull_request_url = pull_url(c(1, 1, 1, 2, 3)),
+    state = c("COMMENTED", "APPROVED", "COMMENTED", "CHANGES_REQUESTED", "PENDING"))
+
+  result <- engagement_code_reviews(gh_reviews, gh_issues, time_windows)
+
+  expect_equal(nrow(result), 2 * 3)
+  expect_equal(result[author_login == "bob"]$review_count, c(1L, 0L, 1L))
+  expect_equal(result[author_login == "alice"]$review_count, c(0L, 1L, 0L))
+})

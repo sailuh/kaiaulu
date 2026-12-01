@@ -34,6 +34,8 @@ ragequits within open-source projects. (Master thesis, Jheronimus Academy of Dat
 
 Other metrics:
 \code{\link[=commit_message_id_coverage]{commit_message_id_coverage()}},
+\code{\link[=engagement_code_reviews]{engagement_code_reviews()}},
+\code{\link[=engagement_initiating_responding]{engagement_initiating_responding()}},
 \code{\link[=engagement_sentiment]{engagement_sentiment()}},
 \code{\link[=metric_churn]{metric_churn()}},
 \code{\link[=metric_churn_per_commit_interval]{metric_churn_per_commit_interval()}},
