@@ -90,6 +90,10 @@ file_extensions <- get_file_extensions(conf)
 substring_filepath <- get_substring_filepath(conf)
 reply_author_substring <- get_filter_by_reply_author_substring(conf)
 
+# GitHub data
+github_issue_path <- get_github_issue_path(conf, "project_key_1")
+github_pr_review_path <- get_github_pr_review_path(conf, "project_key_1")
+
 # Analysis time windows
 window_start_commit <- get_window_start_commit(conf)
 window_end_commit <- get_window_end_commit(conf)
@@ -264,13 +268,128 @@ head(engagement_sentiment_output)  %>%
 ```
 
 ```{r eval = has_sentiment_data, fig.width=14, fig.height=8}
+# Windows in which an author wrote no message have an NA average. They stay in the
+# output table, and na.rm = TRUE leaves them out of the plot on purpose, so the
+# line breaks at those windows instead of warning about removed rows.
 ggplot(engagement_sentiment_output, aes(x = start_datetime, y = aggregate_polarity, color = user_name_email)) +
-  geom_point(alpha = 0.7) +
-  geom_line() +
+  geom_point(alpha = 0.7, na.rm = TRUE) +
+  geom_line(na.rm = TRUE) +
   scale_y_continuous(limits = c(-1, 1)) +
   labs(title = paste0("Author Sentiment on ", window_size, "-day Time Windows"),
        x = "Window Start",
        y = "Average Sentiment (-1 negative, +1 positive)",
+       color = "Author"
+       ) +
+       theme_minimal() +
+       theme(plot.title = element_text(hjust = 0.5))
+```
+
+## Initiating versus Responding
+
+Some developers mostly start conversations, others mostly answer them. `engagement_initiating_responding()` counts, for each author and time window, how many issues and pull requests the author opened (`initiated_count`) and how many comments the author posted on issues and pull requests opened by someone else (`responded_count`). Comments on the author's own issue or pull request are counted in neither column.
+
+To know who opened the issue or pull request a comment belongs to, the function needs the issues of the whole project history, not only those of the analysis period. They are read from `issue` in the project configuration file, downloaded from the GitHub issues endpoint (see `github_api_project_issue()`), which lists both issues and pull requests. If the folder has no files, the chunks below are skipped.
+
+```{r}
+issue_files <- list.files(github_issue_path, full.names = TRUE, pattern = "\\.json$")
+has_issue_data <- length(issue_files) > 0
+```
+
+```{r eval = has_issue_data}
+issue_dt_list <- lapply(lapply(issue_files, jsonlite::read_json), kaiaulu::github_parse_project_issue)
+all_issues <- data.table::rbindlist(issue_dt_list, fill = TRUE)
+all_issues <- unique(all_issues, by = "issue_id")
+
+# Ensure UTC timestamp type, keeping the time of day
+all_issues[, created_at := as.POSIXct(created_at, tz = "UTC", format = "%Y-%m-%dT%H:%M:%SZ")]
+
+engagement_initiating_responding_output <- engagement_initiating_responding(
+  issues = all_issues,
+  comments = all_issue_or_pr_comments,
+  time_windows = time_windows
+)
+
+# Remove authors listed in the project configuration file (e.g. bot accounts).
+# This is done on the output, not on all_issues, so that comments on issues and
+# pull requests opened by a bot still count as responses.
+engagement_initiating_responding_output <- filter_by_reply_author_substring(
+  engagement_initiating_responding_output,
+  reply_author_substring,
+  file_column_name = "author_login",
+  case_insensitive = TRUE
+)
+head(engagement_initiating_responding_output) %>%
+  gt(auto_align = FALSE)
+```
+
+```{r eval = has_issue_data, fig.width=14, fig.height=8}
+initiating_responding_long <- data.table::melt(
+  engagement_initiating_responding_output,
+  id.vars = c("author_login", "start_datetime", "end_datetime"),
+  measure.vars = c("initiated_count", "responded_count"),
+  variable.name = "activity",
+  value.name = "count"
+)
+initiating_responding_long[, activity := ifelse(activity == "initiated_count",
+                                                "Issues and PRs opened",
+                                                "Comments on others' issues and PRs")]
+
+ggplot(initiating_responding_long, aes(x = start_datetime, y = count, color = author_login)) +
+  geom_point(alpha = 0.7) +
+  geom_line() +
+  facet_wrap(~ activity, ncol = 1, scales = "free_y") +
+  labs(title = paste0("Initiating versus Responding on ", window_size, "-day Time Windows"),
+       x = "Window Start",
+       y = "Count",
+       color = "Author"
+       ) +
+       theme_minimal() +
+       theme(plot.title = element_text(hjust = 0.5))
+```
+
+## Code Reviews
+
+`engagement_code_reviews()` counts, for each author and time window, how many reviews the author submitted on pull requests opened by someone else. Each submitted review counts once, whatever its state (approved, changes requested or commented). Reviews on the author's own pull request are not counted.
+
+The reviews are read from `pr_reviews` in the project configuration file, one JSON file per pull request, downloaded with `github_api_pull_request_reviews()`. Who opened each pull request comes from the issues read above. If either folder has no files, the chunks below are skipped.
+
+```{r}
+review_files <- list.files(github_pr_review_path, full.names = TRUE, pattern = "\\.json$")
+has_review_data <- has_issue_data && length(review_files) > 0
+```
+
+```{r eval = has_review_data}
+review_dt_list <- lapply(lapply(review_files, jsonlite::read_json),
+                         kaiaulu::github_parse_project_pull_request_reviews)
+all_pr_reviews <- data.table::rbindlist(review_dt_list, fill = TRUE)
+
+# Ensure UTC timestamp type, keeping the time of day
+all_pr_reviews[, submitted_at := as.POSIXct(submitted_at, tz = "UTC", format = "%Y-%m-%dT%H:%M:%SZ")]
+
+engagement_code_reviews_output <- engagement_code_reviews(
+  reviews = all_pr_reviews,
+  issues = all_issues,
+  time_windows = time_windows
+)
+
+# Remove authors listed in the project configuration file (e.g. bot accounts)
+engagement_code_reviews_output <- filter_by_reply_author_substring(
+  engagement_code_reviews_output,
+  reply_author_substring,
+  file_column_name = "author_login",
+  case_insensitive = TRUE
+)
+head(engagement_code_reviews_output) %>%
+  gt(auto_align = FALSE)
+```
+
+```{r eval = has_review_data, fig.width=14, fig.height=8}
+ggplot(engagement_code_reviews_output, aes(x = start_datetime, y = review_count, color = author_login)) +
+  geom_point(alpha = 0.7) +
+  geom_line() +
+  labs(title = paste0("Code Reviews of Others' Pull Requests on ", window_size, "-day Time Windows"),
+       x = "Window Start",
+       y = "Number of Reviews",
        color = "Author"
        ) +
        theme_minimal() +
