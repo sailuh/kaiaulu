@@ -43,6 +43,7 @@ Other metrics:
 \code{\link[=engagement_code_reviews]{engagement_code_reviews()}},
 \code{\link[=engagement_communication]{engagement_communication()}},
 \code{\link[=engagement_sentiment]{engagement_sentiment()}},
+\code{\link[=engagement_sentiment_share]{engagement_sentiment_share()}},
 \code{\link[=metric_churn]{metric_churn()}},
 \code{\link[=metric_churn_per_commit_interval]{metric_churn_per_commit_interval()}},
 \code{\link[=metric_churn_per_commit_per_file]{metric_churn_per_commit_per_file()}},

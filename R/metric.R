@@ -247,18 +247,7 @@ engagement_sentiment <- function(datetimetz, user_name_email, polarity, time_win
   window_id <- aggregate_polarity <- NULL # due to NSE notes in R CMD check
 
   # Labels are stored as strings. Numbers are only generated here, on the fly.
-  valid_labels <- c("negative", "neutral", "positive")
-  if (!is.character(polarity)) {
-    stop("polarity must be a character vector with the labels ",
-         paste(valid_labels, collapse = ", "),
-         ". Got values of type '", class(polarity)[1], "'.")
-  }
-  invalid_labels <- setdiff(unique(polarity[!is.na(polarity)]), valid_labels)
-  if (length(invalid_labels) > 0) {
-    stop("polarity contains labels other than ",
-         paste(valid_labels, collapse = ", "), ": ",
-         paste(utils::head(invalid_labels, 5), collapse = ", "))
-  }
+  check_sentiment_labels(polarity)
 
   # Convert polarity strings to numeric representation: positive = 1, negative = -1, neutral = 0
   numeric_polarity <- data.table::fcase(polarity == "positive", 1,
@@ -276,6 +265,52 @@ engagement_sentiment <- function(datetimetz, user_name_email, polarity, time_win
                    else as.numeric(aggregate_func(polarity, na.rm = TRUE))),
                by = .(user_name_email, window_id)]
   result <- expand_author_time_windows(result, "user_name_email", time_windows)
+
+  return(result[])
+}
+
+#' Engagement Sentiment Share Metric
+#'
+#' @description Computes, for the whole project, the share of positive and of
+#' negative messages in each time window of `time_windows`
+#' (see \code{\link{create_time_windows}}). This is the one-hot encoding of the
+#' labels (is_positive, is_neutral, is_negative) averaged per window. The neutral
+#' share is left out because the three shares add up to 1.
+#'
+#' Every window gets one row. A window with no labeled message has a
+#' `message_count` of 0 and NA shares.
+#' @param datetimetz A POSIXct vector with the time of each message
+#' @param polarity A character vector with the sentiment label of each message:
+#' "negative", "neutral" or "positive". Messages with an NA label are not counted.
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}. A message belongs to a window if
+#' start_datetime <= datetimetz < end_datetime.
+#' @return A data table with the columns start_datetime | end_datetime | message_count | share_positive | share_negative
+#' @export
+#' @family metrics
+#' @seealso \code{\link{engagement_sentiment}} for the average sentiment per author
+engagement_sentiment_share <- function(datetimetz, polarity, time_windows) {
+  window_id <- message_count <- NULL # due to NSE notes in R CMD check
+
+  check_sentiment_labels(polarity)
+
+  dt <- data.table::data.table(
+    window_id = time_window_id(datetimetz, time_windows),
+    polarity = polarity
+  )
+  dt <- dt[!is.na(window_id) & !is.na(polarity)]
+
+  window_shares <- dt[, .(message_count = .N,
+                          share_positive = mean(polarity == "positive"),
+                          share_negative = mean(polarity == "negative")),
+                      by = window_id]
+
+  result <- data.table::data.table(window_id = seq_len(nrow(time_windows)),
+                                   start_datetime = time_windows$start_datetime,
+                                   end_datetime = time_windows$end_datetime)
+  result <- merge(result, window_shares, by = "window_id", all.x = TRUE, sort = TRUE)
+  result[is.na(message_count), message_count := 0L]
+  result[, window_id := NULL]
 
   return(result[])
 }
@@ -494,6 +529,24 @@ expand_author_time_windows <- function(author_window_values, author_column, time
   value_columns <- setdiff(names(author_window_values), c(author_column, "window_id"))
   result <- result[, c(author_column, "start_datetime", "end_datetime", value_columns), with = FALSE]
   return(result)
+}
+
+# Stops unless polarity is a character vector of the labels "negative", "neutral"
+# or "positive" (NA allowed). The legacy integer encoding (0, 1, 2) is refused.
+check_sentiment_labels <- function(polarity) {
+  valid_labels <- c("negative", "neutral", "positive")
+  if (!is.character(polarity)) {
+    stop("polarity must be a character vector with the labels ",
+         paste(valid_labels, collapse = ", "),
+         ". Got values of type '", class(polarity)[1], "'.")
+  }
+  invalid_labels <- setdiff(unique(polarity[!is.na(polarity)]), valid_labels)
+  if (length(invalid_labels) > 0) {
+    stop("polarity contains labels other than ",
+         paste(valid_labels, collapse = ", "), ": ",
+         paste(utils::head(invalid_labels, 5), collapse = ", "))
+  }
+  invisible(TRUE)
 }
 
 # Various imports

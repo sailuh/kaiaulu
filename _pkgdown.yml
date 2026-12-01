@@ -247,6 +247,7 @@ reference:
   - engagement_initiating_responding
   - engagement_code_reviews
   - engagement_sentiment
+  - engagement_sentiment_share
   - productivity_author_commits
   - productivity_author_churn
 - title: __Graph__

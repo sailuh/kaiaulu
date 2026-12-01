@@ -123,6 +123,34 @@ test_that("engagement sentiment ignores NA labels", {
   expect_equal(result[user_name_email == "Author B <b@example.com>"]$aggregate_polarity, c(NA_real_, NA_real_, NA_real_))
 })
 
+test_that("engagement sentiment share gives the positive and negative share of the project per window", {
+  polarity <- c("positive", "negative", "negative", "negative", "neutral")
+  result <- engagement_sentiment_share(message_time, polarity, time_windows)
+
+  # One row per window, for the whole project
+  expect_equal(nrow(result), 3)
+  expect_equal(result$start_datetime, time_windows$start_datetime)
+  # Window 1: one positive, one negative. Window 2: one negative. Window 3: one neutral.
+  # The negative on Mar 31 is after the last complete window, so it is not counted.
+  expect_equal(result$message_count, c(2L, 1L, 1L))
+  expect_equal(result$share_positive, c(0.5, 0, 0))
+  expect_equal(result$share_negative, c(0.5, 1, 0))
+})
+
+test_that("engagement sentiment share keeps windows without labeled messages as 0 messages and NA shares", {
+  polarity <- c("positive", "positive", NA, "negative", NA)
+  result <- engagement_sentiment_share(message_time, polarity, time_windows)
+
+  expect_equal(result$message_count, c(2L, 0L, 0L))
+  expect_equal(result$share_positive, c(1, NA, NA))
+  expect_equal(result$share_negative, c(0, NA, NA))
+})
+
+test_that("engagement sentiment share stops on the legacy integer labels", {
+  expect_error(engagement_sentiment_share(message_time, c(1L, 1L, 2L, 2L, 0L), time_windows),
+               "character")
+})
+
 # Git log: Author A makes commit c1 (two files) in window 1 and c2 in window 3.
 # Author B makes commit c3 in window 2.
 window_git <- data.table(

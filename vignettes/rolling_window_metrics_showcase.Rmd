@@ -284,6 +284,27 @@ ggplot(engagement_sentiment_output, aes(x = start_datetime, y = aggregate_polari
        theme(plot.title = element_text(hjust = 0.5))
 ```
 
+### Sentiment Share per Window
+
+For causal analysis in Tetrad, sentiment is needed as one row per time window for the whole project. `engagement_sentiment_share()` gives, for each window, the share of positive and of negative messages (the labels one-hot encoded as is_positive, is_neutral and is_negative, then averaged per window). The neutral share is left out because the three shares add up to 1. A window without labeled messages has a `message_count` of 0 and NA shares. The windows are the same as in the tables above, so this table can be joined to other window-level tables on `start_datetime` and `end_datetime`.
+
+```{r eval = has_sentiment_data}
+engagement_sentiment_share_output <- engagement_sentiment_share(
+  datetimetz = sentiment_dt$created_at,
+  polarity = sentiment_dt$polarity,
+  time_windows = time_windows
+)
+head(engagement_sentiment_share_output)  %>%
+  gt(auto_align = FALSE)
+```
+
+Set `sentiment_share_path` to where the table should be saved as CSV.
+
+```{r eval = has_sentiment_data}
+sentiment_share_path <- "../../rawdata/kaiaulu/sentiment/kaiaulu_sentiment_share.csv"
+data.table::fwrite(engagement_sentiment_share_output, sentiment_share_path)
+```
+
 ## Initiating versus Responding
 
 Some developers mostly start conversations, others mostly answer them. `engagement_initiating_responding()` counts, for each author and time window, how many issues and pull requests the author opened (`initiated_count`) and how many comments the author posted on issues and pull requests opened by someone else (`responded_count`). Comments on the author's own issue or pull request are counted in neither column.
