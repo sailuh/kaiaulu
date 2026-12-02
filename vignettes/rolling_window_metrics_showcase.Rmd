@@ -92,6 +92,7 @@ reply_author_substring <- get_filter_by_reply_author_substring(conf)
 
 # GitHub data
 github_issue_path <- get_github_issue_path(conf, "project_key_1")
+github_issue_or_pr_comment_path <- get_github_issue_or_pr_comment_path(conf, "project_key_1")
 github_pr_review_path <- get_github_pr_review_path(conf, "project_key_1")
 
 # Analysis time windows
@@ -149,14 +150,11 @@ project_git <- project_git  %>%
 # Engagement Metric
 
 ## Obtaining the Input Data
-We can obtain commit comments, such as those from GitHub, by following `download_github_issue_comments.Rmd`. We will focus on "Issues and PR Comments by Date Range" for the Kaiaulu repository. The `updated_lower_bound_comment` was set to the default of `2024-04-25` so that we can grab issue and PR comments from Kaiaulu since that date. You can change the value of `updated_lower_bound_comment` to obtain comments from a different date range. We'll read in the json files we downloaded as data tables and bind them to one data table as our input data for the `engagement_communication()` function. You can change the `save_path_issue_or_pr_comments` variable to the path where you saved the json files for issue and PR comments on your computer.
+We can obtain commit comments, such as those from GitHub, by following `download_github_issue_comments.Rmd`. The comments are read from `issue_or_pr_comment` in the project configuration file. Download the comments of the whole project history, not only those of the analysis period: the Responses Received section below needs to know who commented first on each issue or pull request, and with only recent comments, the first comment in the data could be a late reply to an old issue. We'll read in the json files we downloaded as data tables and bind them to one data table as our input data for the `engagement_communication()` function. A comment downloaded more than once (for example, by two downloads with overlapping date ranges) is kept once.
 
 ```{r}
-# Set the path to the folder where you saved the json files for issue and PR comments
-save_path_issue_or_pr_comments <- "../../rawdata/kaiaulu/github/sailuh_kaiaulu/issue_or_pr_comment/"
-
 comment_files <- list.files(
-  save_path_issue_or_pr_comments,
+  github_issue_or_pr_comment_path,
   full.names = TRUE,
   pattern = "\\.json$"
 )
@@ -164,6 +162,7 @@ comment_files <- list.files(
 comment_json_list <- lapply(comment_files, jsonlite::read_json)
 comment_dt_list <- lapply(comment_json_list, kaiaulu::github_parse_project_issue_or_pr_comments)
 all_issue_or_pr_comments <- data.table::rbindlist(comment_dt_list, fill = TRUE)
+all_issue_or_pr_comments <- unique(all_issue_or_pr_comments, by = "comment_id")
 ```
 
 ```{r}
@@ -470,30 +469,31 @@ head(engagement_responses_received_output)  %>%
   gt(auto_align = FALSE)
 ```
 
-```{r eval = has_review_data, fig.width=14, fig.height=10}
-# Both measures go in one numeric value column
-responses_plot <- data.table::copy(engagement_responses_received_output)
-responses_plot[, response_count := as.numeric(response_count)]
-responses_long <- data.table::melt(
-  responses_plot,
-  id.vars = c("author_login", "start_datetime", "end_datetime"),
-  measure.vars = c("response_count", "median_response_hours"),
-  variable.name = "measure",
-  value.name = "value"
-)
-responses_long[, measure := ifelse(measure == "response_count",
-                                   "Responses received",
-                                   "Median response time (hours)")]
+The response count per developer and window:
 
-# Windows without responses have an NA median. They stay in the output table,
-# and na.rm = TRUE leaves them out of the plot on purpose.
-ggplot(responses_long, aes(x = start_datetime, y = value, color = author_login)) +
-  geom_point(alpha = 0.7, na.rm = TRUE) +
-  geom_line(na.rm = TRUE) +
-  facet_wrap(~ measure, ncol = 1, scales = "free_y") +
+```{r eval = has_review_data, fig.width=14, fig.height=8}
+ggplot(engagement_responses_received_output, aes(x = start_datetime, y = response_count, color = author_login)) +
+  geom_point(alpha = 0.7) +
+  geom_line() +
   labs(title = paste0("Responses Received on ", window_size, "-day Time Windows"),
        x = "Window Start",
-       y = NULL,
+       y = "Number of Responses",
+       color = "Author"
+       ) +
+       theme_minimal() +
+       theme(plot.title = element_text(hjust = 0.5))
+```
+
+The median response time ranges from minutes to months, so it is plotted on a log scale. Windows without responses have an NA median. They stay in the output table, and na.rm = TRUE leaves them out of the plot on purpose.
+
+```{r eval = has_review_data, fig.width=14, fig.height=8}
+ggplot(engagement_responses_received_output, aes(x = start_datetime, y = median_response_hours, color = author_login)) +
+  geom_point(alpha = 0.7, na.rm = TRUE) +
+  geom_line(na.rm = TRUE) +
+  scale_y_log10() +
+  labs(title = paste0("Median Response Time on ", window_size, "-day Time Windows"),
+       x = "Window Start",
+       y = "Median Response Time (hours, log scale)",
        color = "Author"
        ) +
        theme_minimal() +
