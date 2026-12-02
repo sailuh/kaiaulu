@@ -184,9 +184,14 @@ all_issue_or_pr_comments <- filter_by_reply_author_substring(
 
 ```{r}
 # Show each comment body on one line, so Markdown inside it
-# (headings, code blocks) is not rendered as part of this notebook
+# (headings, code blocks) is not rendered as part of this notebook.
+# Only the first 100 characters are shown, so long comments do not stretch
+# the rows of the preview. The data in all_issue_or_pr_comments is unchanged.
 comments_preview <- head(all_issue_or_pr_comments)
 comments_preview[, body := stringi::stri_replace_all_regex(body, "\\s+", " ")]
+comments_preview[, body := ifelse(stringi::stri_length(body) > 100,
+                                  stringi::stri_c(stringi::stri_sub(body, 1, 100), "..."),
+                                  body)]
 comments_preview %>%
   gt(auto_align = FALSE)
 ```
