@@ -484,6 +484,202 @@ engagement_code_reviews <- function(reviews, issues, time_windows) {
   return(result[])
 }
 
+#' Identify Responses to Developers on Issues and Pull Requests
+#'
+#' @description Finds, on GitHub issues and pull requests, the comments and reviews
+#' that respond to a developer, using a strict rule. A comment or review responds to
+#' developer D if any of these holds:
+#' \itemize{
+#'   \item \strong{first_response}: it is the first comment or review by someone
+#'   other than D on an issue or pull request D opened. It responds to the opening
+#'   post, so `prompt_at` is the issue or pull request creation time.
+#'   \item \strong{mention}: it \code{@}mentions D, and D posted earlier in the
+#'   same issue or pull request (opened it, commented or reviewed). `prompt_at` is
+#'   D's latest post before it. A mention of someone who has not posted in the
+#'   thread yet is a request, not a response, so it is not counted.
+#'   \item \strong{quote}: it quotes (Markdown lines starting with ">") a line of
+#'   at least 10 characters from an earlier post by D in the same issue or pull
+#'   request. `prompt_at` is the time of the latest such post.
+#' }
+#' A post never responds to its own author. If one comment or review responds to
+#' the same developer by more than one rule, it is kept once, with the latest
+#' `prompt_at` (the post it most directly answers). One comment or review can
+#' respond to several developers.
+#'
+#' Reviews without a `submitted_at` (pending) are ignored. Comments and reviews whose
+#' issue or pull request is not in `issues` are ignored, since who opened it is
+#' unknown. Use the issues of the whole project history.
+#' @param issues a data table of issues and pull requests, as returned by
+#' \code{\link{github_parse_project_issue}}. It needs the columns `url`,
+#' `issue_number`, `issue_user_login`, `created_at` (POSIXct) and `body`.
+#' @param comments a data table of issue and pull request comments, as returned by
+#' \code{\link{github_parse_project_issue_or_pr_comments}}. It needs the columns
+#' `comment_id`, `issue_url`, `comment_user_login`, `created_at` (POSIXct) and `body`.
+#' @param reviews a data table of pull request reviews, as returned by
+#' \code{\link{github_parse_project_pull_request_reviews}}. It needs the columns
+#' `review_id`, `reviewer`, `submitted_at` (POSIXct), `pull_request_url` and `body`.
+#' Pass NULL to use comments only.
+#' @return a data table with one row per response and the columns
+#' response_id | response_type | responder_login | author_login | issue_url |
+#' rule | prompt_at | response_at | response_hours.
+#' `author_login` is the developer who was responded to, and `response_type` is
+#' "comment" or "review". `response_id` is the comment or review id.
+#' @export
+#' @family metrics
+#' @seealso \code{\link{engagement_responses_received}} to count responses per time window
+identify_responses_to_author <- function(issues, comments, reviews = NULL) {
+  post_id <- post_type <- post_login <- post_at <- post_body <- issue_url <- NULL # due to NSE notes in R CMD check
+  opener_login <- opened_at <- submitted_at <- rule <- prompt_at <- NULL
+  response_at <- response_hours <- author_login <- responder_login <- NULL
+
+  check_required_columns(issues, c("url", "issue_number", "issue_user_login", "created_at", "body"), "issues")
+  check_required_columns(comments, c("comment_id", "issue_url", "comment_user_login", "created_at", "body"), "comments")
+
+  threads <- unique(data.table::data.table(issue_url = issues$url,
+                                           issue_number = as.integer(issues$issue_number),
+                                           opener_login = issues$issue_user_login,
+                                           opened_at = issues$created_at,
+                                           opening_body = issues$body), by = "issue_url")
+
+  # All replies (comments and submitted reviews) in one table of posts
+  posts <- data.table::data.table(post_id = as.character(comments$comment_id),
+                                  post_type = "comment",
+                                  issue_url = comments$issue_url,
+                                  post_login = comments$comment_user_login,
+                                  post_at = comments$created_at,
+                                  post_body = comments$body)
+  if (!is.null(reviews)) {
+    check_required_columns(reviews, c("review_id", "reviewer", "submitted_at", "pull_request_url", "body"), "reviews")
+    review_numbers <- as.integer(stringi::stri_extract_last_regex(reviews$pull_request_url, "[0-9]+$"))
+    review_posts <- data.table::data.table(
+      post_id = as.character(reviews$review_id),
+      post_type = "review",
+      issue_url = threads$issue_url[match(review_numbers, threads$issue_number)],
+      post_login = reviews$reviewer,
+      post_at = reviews$submitted_at,
+      post_body = reviews$body)
+    posts <- rbind(posts, review_posts[!is.na(post_at)])
+  }
+  posts <- unique(posts[!is.na(post_login) & !is.na(post_at) & issue_url %in% threads$issue_url],
+                  by = c("post_type", "post_id"))
+
+  responses <- list()
+  for (thread_url in unique(posts$issue_url)) {
+    thread <- threads[issue_url == thread_url]
+    replies <- posts[issue_url == thread_url][order(post_at)]
+    # Every post of the thread, including the opening post, to find who posted what before
+    all_posts <- rbind(data.table::data.table(post_id = NA_character_, post_type = "opening",
+                                              issue_url = thread_url,
+                                              post_login = thread$opener_login,
+                                              post_at = thread$opened_at,
+                                              post_body = thread$opening_body),
+                       replies)
+
+    # first_response: first reply by someone other than the opener
+    others <- replies[post_login != thread$opener_login]
+    if (nrow(others) > 0) {
+      first <- others[1]
+      responses[[length(responses) + 1]] <- first[, .(post_id, post_type, issue_url, post_login, post_at,
+                                                       author_login = thread$opener_login,
+                                                       rule = "first_response",
+                                                       prompt_at = thread$opened_at)]
+    }
+
+    for (i in seq_len(nrow(replies))) {
+      reply <- replies[i]
+      if (is.na(reply$post_body)) next
+      earlier <- all_posts[post_at < reply$post_at & post_login != reply$post_login]
+      if (nrow(earlier) == 0) next
+
+      # mention: @login of someone who posted earlier in the thread
+      for (login in unique(earlier$post_login)) {
+        pattern <- stringi::stri_c("(?<![A-Za-z0-9-])@", login, "(?![A-Za-z0-9-])")
+        if (stringi::stri_detect_regex(reply$post_body, pattern, case_insensitive = TRUE)) {
+          responses[[length(responses) + 1]] <- reply[, .(post_id, post_type, issue_url, post_login, post_at,
+                                                          author_login = login,
+                                                          rule = "mention",
+                                                          prompt_at = max(earlier[post_login == login]$post_at))]
+        }
+      }
+
+      # quote: a quoted line found in an earlier post by someone else
+      body_lines <- stringi::stri_split_lines1(reply$post_body)
+      quoted <- stringi::stri_trim_both(stringi::stri_replace_first_regex(
+        body_lines[stringi::stri_detect_regex(body_lines, "^\\s*>")], "^\\s*>+", ""))
+      quoted <- unique(quoted[stringi::stri_length(quoted) >= 10])
+      if (length(quoted) == 0) next
+      earlier_bodies <- stringi::stri_replace_all_regex(earlier$post_body, "\\s+", " ")
+      quoted <- stringi::stri_replace_all_regex(quoted, "\\s+", " ")
+      is_quoted <- vapply(earlier_bodies, function(body) {
+        !is.na(body) && any(stringi::stri_detect_fixed(body, quoted))
+      }, logical(1), USE.NAMES = FALSE)
+      quoted_posts <- earlier[is_quoted]
+      for (login in unique(quoted_posts$post_login)) {
+        responses[[length(responses) + 1]] <- reply[, .(post_id, post_type, issue_url, post_login, post_at,
+                                                        author_login = login,
+                                                        rule = "quote",
+                                                        prompt_at = max(quoted_posts[post_login == login]$post_at))]
+      }
+    }
+  }
+
+  result <- data.table::rbindlist(responses)
+  if (nrow(result) == 0) {
+    return(data.table::data.table(response_id = character(0), response_type = character(0),
+                                  responder_login = character(0), author_login = character(0),
+                                  issue_url = character(0), rule = character(0),
+                                  prompt_at = as.POSIXct(character(0), tz = "UTC"),
+                                  response_at = as.POSIXct(character(0), tz = "UTC"),
+                                  response_hours = numeric(0)))
+  }
+  data.table::setnames(result, c("post_id", "post_type", "post_login", "post_at"),
+                       c("response_id", "response_type", "responder_login", "response_at"))
+  # Keep each response to the same developer once, with the latest prompt
+  data.table::setorderv(result, c("response_type", "response_id", "author_login", "prompt_at"),
+                        c(1, 1, 1, -1))
+  result <- unique(result, by = c("response_type", "response_id", "author_login"))
+  result[, response_hours := as.numeric(difftime(response_at, prompt_at, units = "hours"))]
+  data.table::setorderv(result, c("response_at", "response_id", "author_login"))
+  result <- result[, .(response_id, response_type, responder_login, author_login, issue_url,
+                       rule, prompt_at, response_at, response_hours)]
+  return(result[])
+}
+
+#' Responses Received per Time Window
+#'
+#' @description Counts, for each developer and time window of `time_windows`
+#' (see \code{\link{create_time_windows}}), how many responses others gave to the
+#' developer (`response_count`) and the median time those responses took, in hours
+#' (`median_response_hours`). A response belongs to the window it was posted in.
+#' Every developer who received at least one response in the analysis period gets
+#' one row per window. A window without responses has a count of 0 and an NA median.
+#' @param responses a data table of responses, as returned by
+#' \code{\link{identify_responses_to_author}}. It needs the columns `author_login`,
+#' `response_at` (POSIXct) and `response_hours`.
+#' @param time_windows a data table with the columns `start_datetime` and `end_datetime`,
+#' obtained from \code{\link{create_time_windows}}.
+#' @return a data table with the columns author_login | start_datetime | end_datetime |
+#' response_count | median_response_hours
+#' @export
+#' @family metrics
+#' @seealso \code{\link{identify_responses_to_author}} to find the responses
+engagement_responses_received <- function(responses, time_windows) {
+  window_id <- response_count <- response_hours <- NULL # due to NSE notes in R CMD check
+  check_required_columns(responses, c("author_login", "response_at", "response_hours"), "responses")
+
+  dt <- data.table::data.table(author_login = responses$author_login,
+                               window_id = time_window_id(responses$response_at, time_windows),
+                               response_hours = responses$response_hours)
+  result <- dt[!is.na(window_id), .(response_count = .N,
+                                    median_response_hours = stats::median(response_hours)),
+               by = .(author_login, window_id)]
+
+  result <- expand_author_time_windows(result, "author_login", time_windows)
+  result[is.na(response_count), response_count := 0L]
+
+  return(result[])
+}
+
 # Stops with a message naming the missing columns of `dt`.
 check_required_columns <- function(dt, required_columns, table_name) {
   missing_columns <- setdiff(required_columns, names(dt))

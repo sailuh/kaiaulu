@@ -151,6 +151,89 @@ test_that("engagement sentiment share stops on the legacy integer labels", {
                "character")
 })
 
+# Responses: issue 1 opened by alice, PR 2 opened by bob.
+resp_issues <- data.table(
+  url = c("https://api.github.com/repos/o/r/issues/1", "https://api.github.com/repos/o/r/issues/2"),
+  issue_number = c(1L, 2L),
+  issue_user_login = c("alice", "bob"),
+  created_at = as.POSIXct(c("2024-01-01 00:00:00", "2024-02-05 00:00:00"), tz = "UTC"),
+  body = c("The parser drops the time of day from created_at.", "Fix the parser")
+)
+resp_comments <- data.table(
+  comment_id = c(11, 12, 13, 14, 15),
+  issue_url = c(rep("https://api.github.com/repos/o/r/issues/1", 4), "https://api.github.com/repos/o/r/issues/9"),
+  comment_user_login = c("alice", "bob", "carol", "alice", "bob"),
+  created_at = as.POSIXct(c("2024-01-01 01:00:00", "2024-01-01 06:00:00", "2024-01-02 00:00:00",
+                            "2024-01-03 00:00:00", "2024-01-04 00:00:00"), tz = "UTC"),
+  body = c("Adding a log to reproduce it.",
+           "I can take this.",
+           "> The parser drops the time of day from created_at.\nConfirmed on my side.",
+           "Thanks @carol and @dave",
+           "@alice comment on a thread that is not in issues")
+)
+resp_reviews <- data.table(
+  review_id = c(21, 22, 23),
+  reviewer = c("bob", "alice", "carol"),
+  submitted_at = as.POSIXct(c("2024-02-05 01:00:00", "2024-02-06 00:00:00", NA), tz = "UTC"),
+  pull_request_url = rep("https://api.github.com/repos/o/r/pulls/2", 3),
+  body = c("", "Looks good", "pending")
+)
+
+test_that("identify responses applies the strict rule", {
+  result <- identify_responses_to_author(resp_issues, resp_comments, resp_reviews)
+
+  # bob's comment 12 is the first response to alice's issue
+  expect_equal(result[response_id == "12"]$author_login, "alice")
+  expect_equal(result[response_id == "12"]$rule, "first_response")
+  expect_equal(result[response_id == "12"]$response_hours, 6)
+  # carol quotes alice's opening post. As a later reply it is not the first response.
+  expect_equal(result[response_id == "13"]$author_login, "alice")
+  expect_equal(result[response_id == "13"]$rule, "quote")
+  # alice mentions carol, who posted before, and dave, who did not post, so only carol counts
+  expect_equal(result[response_id == "14"]$author_login, "carol")
+  expect_equal(result[response_id == "14"]$response_hours, 24)
+  # alice's own first comment, the review on bob's own PR, the pending review and
+  # the comment on an unknown thread are not responses
+  expect_false(any(c("11", "21", "23", "15") %in% result$response_id))
+  # alice's review is the first response to bob's PR
+  expect_equal(result[response_id == "22"]$rule, "first_response")
+  expect_equal(result[response_id == "22"]$author_login, "bob")
+  expect_equal(nrow(result), 4)
+})
+
+test_that("identify responses keeps a response once per developer, with the latest prompt", {
+  comments <- data.table(
+    comment_id = c(31, 32),
+    issue_url = rep("https://api.github.com/repos/o/r/issues/1", 2),
+    comment_user_login = c("alice", "bob"),
+    created_at = as.POSIXct(c("2024-01-01 02:00:00", "2024-01-01 03:00:00"), tz = "UTC"),
+    body = c("More details here.", "@alice I can take this.")
+  )
+  result <- identify_responses_to_author(resp_issues, comments)
+
+  # bob's comment is both the first response and a mention of alice. The mention
+  # answers alice's later comment, so it is kept, 1 hour after that comment.
+  expect_equal(nrow(result), 1)
+  expect_equal(result$rule, "mention")
+  expect_equal(result$response_hours, 1)
+})
+
+test_that("engagement responses received counts responses and median hours per window", {
+  responses <- identify_responses_to_author(resp_issues, resp_comments, resp_reviews)
+  result <- engagement_responses_received(responses, time_windows)
+
+  # Window 1 (Jan 1 to Jan 31): alice gets 2 responses, carol 1. Window 2: bob gets 1.
+  expect_equal(result[author_login == "alice"]$response_count, c(2L, 0L, 0L))
+  expect_equal(result[author_login == "alice"]$median_response_hours[1], (6 + 24) / 2)
+  expect_true(is.na(result[author_login == "alice"]$median_response_hours[2]))
+  expect_equal(result[author_login == "bob"]$response_count, c(0L, 1L, 0L))
+  expect_equal(result[author_login == "carol"]$median_response_hours[1], 24)
+})
+
+test_that("identify responses stops on missing columns", {
+  expect_error(identify_responses_to_author(resp_issues[, -"body"], resp_comments), "body")
+})
+
 # Git log: Author A makes commit c1 (two files) in window 1 and c2 in window 3.
 # Author B makes commit c3 in window 2.
 window_git <- data.table(

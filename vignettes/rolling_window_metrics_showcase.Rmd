@@ -422,6 +422,84 @@ ggplot(engagement_code_reviews_output, aes(x = start_datetime, y = review_count,
        theme(plot.title = element_text(hjust = 0.5))
 ```
 
+## Responses Received
+
+Engagement is not only what a developer sends, but also how others respond to them. `identify_responses_to_author()` finds the comments and reviews that respond to a developer, with a strict rule:
+
+* the first comment or review by someone else on an issue or pull request the developer opened (`first_response`),
+* a later comment or review that @mentions the developer, after the developer posted in the same issue or pull request (`mention`),
+* a later comment or review that quotes one of the developer's earlier posts in the same issue or pull request (`quote`).
+
+Each response has a `response_hours`: the time from the post it answers to the response. `engagement_responses_received()` then counts, for each developer and time window, how many responses they received and the median response time in hours. A window without responses has a count of 0 and an NA median.
+
+It uses the issues, comments and reviews read above. Bot accounts are removed as responders before the responses are identified, so a bot comment is never a first response, and as developers afterwards.
+
+```{r eval = has_review_data}
+# Remove reviews by authors listed in the project configuration file (e.g. bot accounts).
+# The comments were already filtered above.
+human_pr_reviews <- filter_by_reply_author_substring(
+  all_pr_reviews,
+  reply_author_substring,
+  file_column_name = "reviewer",
+  case_insensitive = TRUE
+)
+
+responses <- identify_responses_to_author(
+  issues = all_issues,
+  comments = all_issue_or_pr_comments,
+  reviews = human_pr_reviews
+)
+responses <- filter_by_reply_author_substring(
+  responses,
+  reply_author_substring,
+  file_column_name = "author_login",
+  case_insensitive = TRUE
+)
+
+# Number of responses found by each rule
+responses[, .N, by = rule]  %>%
+  gt(auto_align = FALSE)
+```
+
+```{r eval = has_review_data}
+engagement_responses_received_output <- engagement_responses_received(
+  responses = responses,
+  time_windows = time_windows
+)
+head(engagement_responses_received_output)  %>%
+  gt(auto_align = FALSE)
+```
+
+```{r eval = has_review_data, fig.width=14, fig.height=10}
+# Both measures go in one numeric value column
+responses_plot <- data.table::copy(engagement_responses_received_output)
+responses_plot[, response_count := as.numeric(response_count)]
+responses_long <- data.table::melt(
+  responses_plot,
+  id.vars = c("author_login", "start_datetime", "end_datetime"),
+  measure.vars = c("response_count", "median_response_hours"),
+  variable.name = "measure",
+  value.name = "value"
+)
+responses_long[, measure := ifelse(measure == "response_count",
+                                   "Responses received",
+                                   "Median response time (hours)")]
+
+# Windows without responses have an NA median. They stay in the output table,
+# and na.rm = TRUE leaves them out of the plot on purpose.
+ggplot(responses_long, aes(x = start_datetime, y = value, color = author_login)) +
+  geom_point(alpha = 0.7, na.rm = TRUE) +
+  geom_line(na.rm = TRUE) +
+  facet_wrap(~ measure, ncol = 1, scales = "free_y") +
+  labs(title = paste0("Responses Received on ", window_size, "-day Time Windows"),
+       x = "Window Start",
+       y = NULL,
+       color = "Author"
+       ) +
+       theme_minimal() +
+       theme(plot.title = element_text(hjust = 0.5))
+```
+
 # Productivity Metrics
 
 ## Obtaining the Output Tables

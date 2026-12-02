@@ -246,6 +246,8 @@ reference:
   - engagement_communication
   - engagement_initiating_responding
   - engagement_code_reviews
+  - identify_responses_to_author
+  - engagement_responses_received
   - engagement_sentiment
   - engagement_sentiment_share
   - productivity_author_commits
