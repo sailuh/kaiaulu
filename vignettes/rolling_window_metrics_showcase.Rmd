@@ -231,20 +231,21 @@ ggplot(engagement_communication_output, aes(x = start_datetime, y = message_coun
 
 Besides how often an author communicates, we can look at the tone of what they write. The `engagement_sentiment()` function averages the sentiment of each author's messages in the same time windows used above. A window in which an author wrote no message has an average of NA, which shows as a gap in the plot. It expects one row per message with a sentiment label stored as the string `negative`, `neutral` or `positive`. The labels are turned into -1, 0 and +1 only inside the function, so the stored data stays readable. Any other value, such as the legacy 0, 1, 2 encoding, stops the function with an error instead of being silently counted as neutral.
 
-The labels come from the sentiment classifier (see `sentiment_analysis.Rmd`). Set `sentiment_predictions_path` to the CSV with one row per message and the columns `created_at`, `comment_user_login` and `polarity`. If the file does not exist, the chunks below are skipped.
+The labels come from the sentiment classifier, which labels each message of a Kaiaulu reply table (see `parse_github_replies()`). Set `sentiment_predictions_path` to its output: a CSV with one row per message and at least the columns `reply_id`, `reply_datetimetz`, `reply_from` and `polarity`. A message that appears more than once is kept once, by `reply_id`. If the file does not exist, the chunks below are skipped.
 
 ```{r}
 # Set the path to the CSV with one sentiment label per message
-sentiment_predictions_path <- "../../rawdata/kaiaulu/sentiment/kaiaulu_predictions_labels.csv"
+sentiment_predictions_path <- "../../rawdata/kaiaulu/sentiment/kaiaulu_comment_sentiments.csv"
 has_sentiment_data <- file.exists(sentiment_predictions_path)
 ```
 
 ```{r eval = has_sentiment_data}
-sentiment_dt <- data.table::fread(sentiment_predictions_path)
+sentiment_dt <- data.table::fread(sentiment_predictions_path, colClasses = list(character = "reply_id"))
+sentiment_dt <- unique(sentiment_dt, by = "reply_id")
 
 # Ensure UTC timestamp type, keeping the time of day
-if (!inherits(sentiment_dt$created_at, "POSIXct")) {
-  sentiment_dt[, created_at := as.POSIXct(created_at, tz = "UTC",
+if (!inherits(sentiment_dt$reply_datetimetz, "POSIXct")) {
+  sentiment_dt[, reply_datetimetz := as.POSIXct(reply_datetimetz, tz = "UTC",
                                           tryFormats = c("%Y-%m-%dT%H:%M:%OSZ",
                                                          "%Y-%m-%d %H:%M:%OS"))]
 }
@@ -253,7 +254,7 @@ if (!inherits(sentiment_dt$created_at, "POSIXct")) {
 sentiment_dt <- filter_by_reply_author_substring(
   sentiment_dt,
   reply_author_substring,
-  file_column_name = "comment_user_login",
+  file_column_name = "reply_from",
   case_insensitive = TRUE
 )
 
@@ -262,8 +263,8 @@ table(sentiment_dt$polarity, useNA = "ifany")
 
 ```{r eval = has_sentiment_data}
 engagement_sentiment_output <- engagement_sentiment(
-  datetimetz = sentiment_dt$created_at,
-  user_name_email = sentiment_dt$comment_user_login,
+  datetimetz = sentiment_dt$reply_datetimetz,
+  user_name_email = sentiment_dt$reply_from,
   polarity = sentiment_dt$polarity,
   time_windows = time_windows
 )
@@ -294,7 +295,7 @@ For causal analysis in Tetrad, sentiment is needed as one row per time window fo
 
 ```{r eval = has_sentiment_data}
 engagement_sentiment_share_output <- engagement_sentiment_share(
-  datetimetz = sentiment_dt$created_at,
+  datetimetz = sentiment_dt$reply_datetimetz,
   polarity = sentiment_dt$polarity,
   time_windows = time_windows
 )
