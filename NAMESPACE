@@ -246,12 +246,8 @@ export(parse_rfile_ast)
 export(parse_understand_dependencies)
 export(process_gz_to_mbox_in_folder)
 export(process_mbox_data)
-export(pysenti_confusion_matrix)
-export(pysenti_metrics_summary)
-export(pysenti_per_class_metrics)
 export(pysenti_predict)
 export(pysenti_train_model)
-export(pysenti_training_history)
 export(query_src_text)
 export(query_src_text_class_names)
 export(query_src_text_namespace)
@@ -286,31 +282,37 @@ export(weight_scheme_cum_temporal)
 export(weight_scheme_pairwise_cum_temporal)
 export(weight_scheme_sum_edges)
 export(write_gof_patterns)
-importFrom(data.table,":=")
-importFrom(data.table,.N)
-importFrom(data.table,as.data.table)
-importFrom(data.table,copy)
-importFrom(data.table,data.table)
-importFrom(data.table,is.data.table)
-importFrom(data.table,last)
-importFrom(data.table,rbindlist)
-importFrom(data.table,setkey)
-importFrom(data.table,setkeyv)
-importFrom(data.table,setnames)
-importFrom(data.table,transpose)
+importFrom(data.table,
+  ":=",
+  .N,
+  as.data.table,
+  copy,
+  data.table,
+  is.data.table,
+  last,
+  rbindlist,
+  setkey,
+  setkeyv,
+  setnames,
+  transpose
+)
 importFrom(magrittr,"%>%")
-importFrom(stringi,stri_c)
-importFrom(stringi,stri_cmp_eq)
-importFrom(stringi,stri_detect_regex)
-importFrom(stringi,stri_match_all)
-importFrom(stringi,stri_match_first)
-importFrom(stringi,stri_match_first_regex)
-importFrom(stringi,stri_replace_all_regex)
-importFrom(stringi,stri_replace_first)
-importFrom(stringi,stri_replace_last)
-importFrom(stringi,stri_replace_last_regex)
-importFrom(stringi,stri_split_regex)
-importFrom(stringi,stri_trans_tolower)
-importFrom(utils,adist)
-importFrom(utils,getParseData)
-importFrom(utils,tail)
+importFrom(stringi,
+  stri_c,
+  stri_cmp_eq,
+  stri_detect_regex,
+  stri_match_all,
+  stri_match_first,
+  stri_match_first_regex,
+  stri_replace_all_regex,
+  stri_replace_first,
+  stri_replace_last,
+  stri_replace_last_regex,
+  stri_split_regex,
+  stri_trans_tolower
+)
+importFrom(utils,
+  adist,
+  getParseData,
+  tail
+)

@@ -40,8 +40,4 @@ ALBERT) by passing a labeled reply data.table to the external PySenti
 Python script. The script splits the data into train/validation/test sets,
 trains the model, evaluates it on the test set, and writes the metrics to a
 JSON file, which this function reads back.
-
-Use \code{\link{pysenti_metrics_summary}}, \code{\link{pysenti_per_class_metrics}},
-\code{\link{pysenti_training_history}} and \code{\link{pysenti_confusion_matrix}}
-to turn the returned `metrics` into tables.
 }

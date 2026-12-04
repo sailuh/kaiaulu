@@ -214,11 +214,11 @@ dir.create(dirname(prediction_save_path), recursive = TRUE, showWarnings = FALSE
 dir.create(dirname(training_dataset_filepath), recursive = TRUE, showWarnings = FALSE)
 ```
 
-We will now train the sentiment model. The train function expects a data.table with `text` (the comment body) and `polarity` (`0` = neutral, `1` = positive, `2` = negative) columns.
+We will now train the sentiment model. The train function expects a data.table with `text` (the comment body) and `polarity` (`negative`, `neutral` or `positive`) columns. Integer labels (`0` = neutral, `1` = positive, `2` = negative) are still accepted, but the words are preferred.
 
 Users must specify a model to train such as "bert-base-cased". Other text models, but not all, are available for use on the huggingface website [Here](https://huggingface.co/docs/transformers/en/model_doc/bert). To determine if a text model may work, it must be compatible with AutoTokenizer and AutoForSequenceClassification classes (e.g, For `bert-base-cased` model, BertTokenizer and BertForSequenceClassification must appear in the text models documentation) Note, a text model that is not compatible with these classes will not work, and not all text models that are compatible with it can be used. (More research is necessary)
 
-The train function fine-tunes the model by training it on the labeled dataset. During training, the model makes predictions on the same training data and compares them to the ground-truth labels. It evaluates its accuracy, and keeps track of the best-performing version. The version with the highest accuracy on this dataset is saved to the `model_save_path` folder and the file is named the model you specified (e.g., bert-base-cased)
+The train function fine-tunes the model on the labeled dataset. The script splits the data into train, validation and test sets. After each epoch, the model is scored on the validation set, and the version with the highest F1 on the validation data is saved to the `model_save_path` folder and the file is named the model you specified (e.g., bert-base-cased)
 
 Training data comes from [sailuh/sentiment_github_dataset](https://github.com/sailuh/sentiment_github_dataset), a labeled GitHub dataset of developer comments. The repository provides several CSV options depending on your goal. Change the `fread()` URL below to select the setup you want:
 
@@ -242,50 +242,7 @@ training <- pysenti_train_model(
 
 ## Evaluating the Model
 
-The training script holds out part of the dataset as a test set and evaluates the best model on it. The results are saved as a `_metrics.json` file next to the model, and `pysenti_train_model()` returns them as `training$metrics`. The full Python console output is kept in `training$log` for debugging.
-
-The summary below reports weighted accuracy, precision, recall and F1 on the test set, along with the size of each data split.
-
-```{r Evaluation Summary}
-pysenti_metrics_summary(training$metrics) %>%
-  gt() %>%
-  tab_header(title = "Test-set performance") %>%
-  fmt_number(columns = c(accuracy, precision, recall, f1), decimals = 3)
-```
-
-Per-class metrics show whether the model handles each sentiment equally well. `support` is the number of test comments with that true label.
-
-```{r Per Class Metrics}
-pysenti_per_class_metrics(training$metrics) %>%
-  gt() %>%
-  tab_header(title = "Per-class performance") %>%
-  fmt_number(columns = c(precision, recall, f1), decimals = 3)
-```
-
-The training history shows the loss and accuracy for each epoch. The best epoch by validation F1 is the one saved to `model_save_path`.
-
-```{r Training History}
-pysenti_training_history(training$metrics) %>%
-  gt() %>%
-  tab_header(title = "Training history") %>%
-  fmt_number(columns = -epoch, decimals = 3)
-```
-
-In the confusion matrix, each row is the true label and each column is the predicted label. Counts on the diagonal are correct predictions. Off-diagonal cells show which sentiments the model confuses.
-
-```{r Confusion Matrix, fig.width = 5, fig.height = 4}
-cm <- pysenti_confusion_matrix(training$metrics)
-
-ggplot(cm, aes(x = predicted, y = true, fill = n)) +
-  geom_tile(color = "white") +
-  geom_text(aes(label = n), size = 5) +
-  scale_fill_gradient(low = "#f7fbff", high = "#2171b5") +
-  scale_y_discrete(limits = rev) +
-  coord_equal() +
-  labs(x = "Predicted", y = "Actual", fill = "Count",
-       title = "Test-set confusion matrix") +
-  theme_minimal()
-```
+Model evaluation (test-set metrics, per-class scores, training history and confusion matrix) is done in Python in the sentiment classifier repository. See [EVALUATION.md](https://github.com/sailuh/sentiment_classifier/blob/main/EVALUATION.md) in [sailuh/sentiment_classifier](https://github.com/sailuh/sentiment_classifier). The Python console output from training is kept in `training$log` for debugging.
 
 # Prediction
 
@@ -293,12 +250,11 @@ Since we've previously renamed one of our columns to `text`, the predict functio
 
 Once a model is trained, it can be applied to any filtered reply data.tables that has the `text` column to generate sentiment predictions. The generated prediction reply data.table is then saved to our `prediction_save_path` folder.
 
-We use the `github_replies` table built earlier in this notebook. We rename `reply_body` to `text` and add a `polarity` placeholder column, which is what the predict function expects.
+We use the `github_replies` table built earlier in this notebook. We rename `reply_body` to `text`, which is the only column the predict function needs.
 
 ```{r}
 reply_dt <- data.table::copy(github_replies)
 reply_dt <- setnames(reply_dt, "reply_body", "text")
-reply_dt[, polarity := 0]
 ```
 
 
@@ -314,7 +270,6 @@ pred_dt <- pysenti_predict(
   model_name             = "bert-base-cased",
   prediction_save_path   = prediction_save_path
 )
-data.table::fwrite(reply_dt, prediction_save_path)
 
 head(pred_dt,3) %>%
   gt(auto_align = FALSE)
@@ -336,19 +291,22 @@ aggregate_func <- mean
 ```
 
 ```{r}
-scored_dt <- data.table::copy(reply_dt[1:20])
-scored_dt[, polarity := as.character(pred_dt$polarity)]
+scored_dt <- data.table::copy(pred_dt)
 
-# Map 2/1/0 -> label strings
-scored_dt[, polarity_label := fcase(
-  polarity == 1L, "positive",
-  polarity == 0L, "neutral",
-  polarity == 2L, "negative",
-  default = NA_character_
-)]
+# Predictions may be labels ("positive"/"neutral"/"negative") or integers (1/0/2)
+if (is.numeric(scored_dt$polarity)) {
+  scored_dt[, polarity_label := fcase(
+    polarity == 1L, "positive",
+    polarity == 0L, "neutral",
+    polarity == 2L, "negative",
+    default = NA_character_
+  )]
+} else {
+  scored_dt[, polarity_label := polarity]
+}
 ```
 
-```{r}
+```{r eval = FALSE}
 scored_dt <- fread("~/Downloads/kaiaulu_predictions.csv")
 scored_dt <- scored_dt[,.(created_at,comment_user_login,polarity)]
 engagement_sentiment_dt <- engagement_sentiment(
@@ -360,7 +318,7 @@ engagement_sentiment_dt <- engagement_sentiment(
 )
 ```
 
-```{r eval = FALSE}
+```{r}
 engagement_sentiment_dt <- engagement_sentiment(
   datetimetz      = scored_dt$reply_datetimetz,
   user_name_email = scored_dt$reply_from,
