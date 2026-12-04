@@ -1,0 +1,235 @@
+---
+title: "Missing Link by Layer Showcase"
+output:
+  html_document:
+    toc: true
+    number_sections: true
+vignette: >
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteIndexEntry{Missing Link by Layer Showcase}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+rm(list = ls())
+seed <- 1
+set.seed(seed)
+```
+
+```{r warning=FALSE,message=FALSE}
+require(kaiaulu)
+require(igraph)
+require(visNetwork)
+require(data.table)
+require(yaml)
+require(stringi)
+require(gt)
+```
+
+# Introduction
+
+This notebook demonstrates how to compute missing links — a social smell that identifies pairs of developers who collaborate on the same files in the git log, but do not communicate with each other. The pipeline uses the git log for the collaboration network and GitHub issue and pull request replies for the communication network.
+
+The pipeline proceeds as follows:
+
+1. Parse GitHub issue and pull request replies, and transform them into an author-author communication network
+2. Cluster the communication network with DV8 DR Space to get the hierarchy layers
+3. Parse the git log and transform it into an author-author collaboration network
+4. Count missing links on the whole network with `smell_missing_links`
+5. Count missing links on each layer of the hierarchy with `smell_missing_links_by_layer`
+
+# Project Configuration
+
+```{r}
+tool <- parse_config("../tools.yml")
+conf <- parse_config("../conf/kaiaulu.yml")
+
+perceval_path              <- get_tool_project("perceval", tool)
+dv8_path                   <- get_tool_project("dv8", tool)
+
+git_repo_path              <- get_git_repo_path(conf)
+git_branch                 <- get_git_branches(conf)[1]
+
+github_issue_path          <- get_github_issue_path(conf, "project_key_1")
+github_pull_request_path   <- get_github_pull_request_path(conf, "project_key_1")
+github_reply_path          <- get_github_issue_or_pr_comment_path(conf, "project_key_1")
+github_commit_path         <- get_github_commit_path(conf, "project_key_1")
+github_pr_comments_path    <- get_github_pr_comments_path(conf, "project_key_1")
+
+# Filters
+file_extensions            <- get_file_extensions(conf)
+substring_filepath         <- get_substring_filepath(conf)
+
+# DV8 parameters
+project_path <- get_dv8_folder_path(conf)
+project_name <- stringi::stri_split_regex(sub("/$", "", project_path), pattern = "/")[[1]]
+project_name <- project_name[length(project_name)]
+```
+
+# Communication Network
+
+## Parse GitHub Replies
+
+Parse all GitHub issues, pull requests, and comments into a single reply table. Bot accounts such as `codecov[bot]` are removed first, so they do not show up as authors in the network.
+
+```{r}
+project_github_replies <- parse_github_replies(
+  issues_json_folder_path        = github_issue_path,
+  pull_requests_json_folder_path = github_pull_request_path,
+  comments_json_folder_path      = github_reply_path,
+  commit_json_folder_path        = github_commit_path,
+  pr_comments_json_folder_path   = github_pr_comments_path
+)
+
+# Remove bot accounts so they are not counted as authors
+bots <- "codecov"
+project_github_replies <- project_github_replies[
+  !grepl(bots, reply_from, ignore.case = TRUE) &
+  !grepl(bots, reply_to, ignore.case = TRUE)]
+nrow(project_github_replies)
+```
+
+## Build the Author-Author Communication Network
+
+Transform the reply table into a bipartite author-thread network, then project it onto the authors. An edge between two authors indicates they participated in the same thread.
+
+```{r}
+reply_network <- transform_reply_to_bipartite_network(project_github_replies)
+mail_network <- bipartite_graph_projection(reply_network, mode = TRUE,
+                                           weight_scheme_function = weight_scheme_sum_edges)
+head(mail_network[["nodes"]]) %>%
+  gt(auto_align = FALSE)
+head(mail_network[["edgelist"]]) %>%
+  gt(auto_align = FALSE)
+```
+
+# DV8 Layers
+
+Missing links are counted per layer, so we first need the hierarchy layers. The communication network is exported as a DSM, clustered by DR Space, and the clusters are parsed into a table with one row per author, with its module and layer. This is the same step as in the radio silence notebook.
+
+```{r}
+dir.create(path.expand(project_path), showWarnings = FALSE, recursive = TRUE)
+
+adsmj_path <- file.path(project_path, paste0(project_name, "-author-hdsm.json"))
+graph_to_dsmj(mail_network, dsmj_path = adsmj_path,
+              dsmj_name = paste0(project_name, "-author-hdsm"))
+
+adsmb_path <- file.path(project_path, paste0(project_name, "-author-hdsm.dv8-dsm"))
+dv8_dsmj_to_dsmb(dv8_path = dv8_path, dsmj_path = adsmj_path, dsmb_path = adsmb_path)
+
+clsx_path <- file.path(project_path, paste0(project_name, "-author-clsx.dv8-clsx"))
+dv8_mdsmb_to_hierclsxb(dv8_path = dv8_path, mdsmb_path = adsmb_path,
+                        hierclsxb_path = clsx_path, recursive = TRUE)
+
+clsxj_path <- file.path(project_path, paste0(project_name, "-author-clsx.json"))
+dv8_clsxb_to_clsxj(dv8_path = dv8_path, clsxb_path = clsx_path, clsxj_path = clsxj_path)
+
+cluster_table <- parse_dv8_clusters(clsxj_path)
+cluster_table[, .N, by = .(layer, module)][order(layer, module)] %>%
+  gt(auto_align = FALSE)
+```
+
+# Collaboration Network
+
+## Parse the Git Log
+
+Parse the git log into a table, keeping only the file extensions of interest.
+
+```{r}
+git_checkout(git_branch, git_repo_path)
+project_git <- parse_gitlog(perceval_path, git_repo_path)
+project_git <- project_git %>%
+  filter_by_file_extension(file_extensions, "file_pathname") %>%
+  filter_by_filepath_substring(substring_filepath, "file_pathname")
+nrow(project_git)
+```
+
+## Match Git Names to Reply Names
+
+Git names look like `Name <email>`, and reply names look like `Name email`. The same person would show up as two different authors, so the git names are replaced with the reply names, matched by email. Commits from an author who never replied are dropped, since they are not in the communication network.
+
+```{r}
+git_email <- sub(".*<(.*)>.*", "\\1", project_git$author_name_email)
+reply_email <- ifelse(grepl("@", project_github_replies$reply_from),
+                      sub(".*\\s(\\S+@\\S+)$", "\\1", project_github_replies$reply_from), NA)
+email_to_name <- unique(data.table(email = reply_email,
+                                   name = project_github_replies$reply_from)[!is.na(email)])
+email_to_name <- email_to_name[!duplicated(email)]
+
+project_git$author_name_email <- email_to_name$name[match(git_email, email_to_name$email)]
+project_git <- project_git[!is.na(author_name_email)]
+nrow(project_git)
+```
+
+## Build the Author-Author Collaboration Network
+
+Transform the git log into a bipartite author-file network, then project it onto the authors. An edge between two authors indicates they changed the same file.
+
+```{r}
+git_network <- transform_gitlog_to_bipartite_network(project_git, mode = "author-file")
+code_network <- bipartite_graph_projection(git_network, mode = TRUE,
+                                           weight_scheme_function = weight_scheme_sum_edges)
+head(code_network[["nodes"]]) %>%
+  gt(auto_align = FALSE)
+head(code_network[["edgelist"]]) %>%
+  gt(auto_align = FALSE)
+```
+
+# Missing Links
+
+`smell_missing_links` returns the pairs of developers who collaborate in the git log, and do not communicate. Developers that are not in the communication network are not counted, which is why `precomputed.silo` is set to `NULL`. By default the function also adds the organizational silo pairs.
+
+```{r}
+missing_links <- smell_missing_links(mail.graph = mail_network, code.graph = code_network,
+                                      precomputed.silo = NULL)
+# A pair can be listed twice, for example if a developer has more than one git email
+missing_links <- unique(lapply(missing_links, sort))
+cat("Number of missing links:", length(missing_links), "\n")
+if (length(missing_links) > 0) {
+  data.table(developer_1 = sapply(missing_links, `[`, 1),
+             developer_2 = sapply(missing_links, `[`, 2)) %>%
+    gt(auto_align = FALSE)
+}
+```
+
+# Missing Links per Layer
+
+`smell_missing_links_by_layer` calls missing links on each layer in the DR Space hierarchy, keeping only the authors of that layer in both networks. A layer is skipped if either network has no authors in it.
+
+```{r}
+layer_missing_links <- smell_missing_links_by_layer(mail_network, code_network, cluster_table)
+layer_missing_links[, .N, by = layer][order(layer)] %>%
+  gt(auto_align = FALSE)
+layer_missing_links %>%
+  gt(auto_align = FALSE)
+```
+
+The same pair can show up in more than one layer, so the number of unique pairs is lower than the number of rows.
+
+```{r}
+unique_pairs <- unique(data.table(
+  developer_1 = pmin(layer_missing_links$developer_1, layer_missing_links$developer_2),
+  developer_2 = pmax(layer_missing_links$developer_1, layer_missing_links$developer_2)))
+cat("Unique missing link pairs over all layers:", nrow(unique_pairs), "\n")
+```
+
+## Missing Link Neighborhood
+
+Visualize the code network around the first missing link pair. The two developers of the pair are in red, together with everyone who changed files with either of them. The pair is connected here because they changed the same files, but they have no edge in the communication network.
+
+```{r fig.width=10, fig.height=7}
+if (nrow(unique_pairs) > 0) {
+  pair <- c(unique_pairs$developer_1[1], unique_pairs$developer_2[1])
+  pair_edges <- code_network[["edgelist"]][
+    code_network[["edgelist"]]$from %in% pair |
+    code_network[["edgelist"]]$to   %in% pair, ]
+  pair_nodes <- code_network[["nodes"]][
+    code_network[["nodes"]]$name %in% unique(c(pair_edges$from, pair_edges$to)), ]
+  pair_nodes$color <- ifelse(pair_nodes$name %in% pair, "red", "lightgray")
+  igraph::graph_from_data_frame(
+    d        = pair_edges,
+    directed = FALSE,
+    vertices = pair_nodes
+  ) |> visIgraph(randomSeed = seed)
+}
+```
