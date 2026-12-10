@@ -64,6 +64,10 @@ analysis:
     start_commit: 7e7afbad38fb927063ca3f2d271a9adbaeee925b
     end_commit: 5bbdbb2834df02971e604cb20207f2d25e3acc56
     size_days: 30
+
+tool:
+  sentiment:
+    prediction_dataset_filepath: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/prediction/kaiaulu_comment_sentiments.csv
 ```
 
 As you can see, the project configuration file is a simple bullet list. This is by design: We want the files to be human readable, so you can share by e-mail, include as appendix, or even attach as supplemental material in a conference. To facilitate formatting and commenting on files, we use .YAML, instead of plain .txt or markdown. 
@@ -72,7 +76,7 @@ What this file tells the R Notebook is where to find the git log on your compute
 
 In the project configuration file we also specify filters. They tell this notebook what to keep after the `.` in a filename (i.e. what it ends with), and what it should **not** keep based on any word within the entire filepath name. For example, in APR unit tests are prefix with the word `_test`. In trying to reproduce related work, we found neglecting file filters led metrics such as `churn` blown out of proportion, for it includes many nonsensical file changes. The `replies` filter lists substrings of author names to remove from the communication data, such as bot accounts, so they are not counted as developers.
 
-The `analysis: window:` section specifies the period of the analysis, from `start_commit` to `end_commit`, and splits it into consecutive, non-overlapping windows of `size_days` days. This is the same windowing used in `social_smell_showcase.Rmd`, so the metrics of this notebook can be placed in the same table as the social smells.
+The `analysis: window:` section specifies the period of the analysis, from `start_commit` to `end_commit`, and splits it into consecutive, non-overlapping windows of `size_days` days. This is the same windowing used in `social_smell_showcase.Rmd`, so the metrics of this notebook can be placed in the same table as the social smells. The `tool: sentiment:` section points to the sentiment classifier output, which this notebook reads as sentiment labels.
 
 The file makes all assumptions explicit to you when using the code. Note these assumptions are not universal: They are particular to this project alone. This is why this lives in a project configuration file, instead of the codebase. Kaiaulu git repository `/conf` folder includes a few existing projects with that information. The idea is that we save time on the long run without having to look again on the project website manually.
 
@@ -94,6 +98,9 @@ reply_author_substring <- get_filter_by_reply_author_substring(conf)
 github_issue_path <- get_github_issue_path(conf, "project_key_1")
 github_issue_or_pr_comment_path <- get_github_issue_or_pr_comment_path(conf, "project_key_1")
 github_pr_review_path <- get_github_pr_review_path(conf, "project_key_1")
+
+# Sentiment labels from the sentiment classifier
+sentiment_predictions_path <- get_prediction_dataset_filepath(conf)
 
 # Analysis time windows
 window_start_commit <- get_window_start_commit(conf)
@@ -212,7 +219,7 @@ head(engagement_communication_output)  %>%
 ```
 
 ## Visualizing the Output Tables as a Time Series
-To visualize the output table as a time series, we can use the `ggplot2` package. Visualizing the `engagement_communication()` metric as a time series is useful in observing the engagement of an author over time through the number of messages they send. One way to think of it is that in conjunction with the productivity metrics, we can use the engagement metrics to understand if an author is becoming more or less engaged over time, with their sentiment scores reflecting such increase or decrease in engagement. Reminder that the data in the time series below covers the communication data we obtained from GitHub issue and PR comments since `2024-04-25` as explained in the previous section.
+To visualize the output table as a time series, we can use the `ggplot2` package. Visualizing the `engagement_communication()` metric as a time series is useful in observing the engagement of an author over time through the number of messages they send. One way to think of it is that in conjunction with the productivity metrics, we can use the engagement metrics to understand if an author is becoming more or less engaged over time, with their sentiment scores reflecting such increase or decrease in engagement. The time series below covers the analysis period set in the project configuration file.
 
 ```{r fig.width=14, fig.height=8}
 ggplot(engagement_communication_output, aes(x = start_datetime, y = message_count, color = author_login)) +
@@ -231,11 +238,9 @@ ggplot(engagement_communication_output, aes(x = start_datetime, y = message_coun
 
 Besides how often an author communicates, we can look at the tone of what they write. The `engagement_sentiment()` function averages the sentiment of each author's messages in the same time windows used above. A window in which an author wrote no message has an average of NA, which shows as a gap in the plot. It expects one row per message with a sentiment label stored as the string `negative`, `neutral` or `positive`. The labels are turned into -1, 0 and +1 only inside the function, so the stored data stays readable. Any other value, such as the legacy 0, 1, 2 encoding, stops the function with an error instead of being silently counted as neutral.
 
-The labels come from the sentiment classifier, which labels each message of a Kaiaulu reply table (see `parse_github_replies()`). Set `sentiment_predictions_path` to its output: a CSV with one row per message and at least the columns `reply_id`, `reply_datetimetz`, `reply_from` and `polarity`. A message that appears more than once is kept once, by `reply_id`. If the file does not exist, the chunks below are skipped.
+The labels come from the sentiment classifier, which labels each message of a Kaiaulu reply table (see `parse_github_replies()`). Its output is read from `prediction_dataset_filepath` in the project configuration file: a CSV with one row per message and at least the columns `reply_id`, `reply_datetimetz`, `reply_from` and `polarity`. A message that appears more than once is kept once, by `reply_id`. If the file does not exist, the chunks below are skipped.
 
 ```{r}
-# Set the path to the CSV with one sentiment label per message
-sentiment_predictions_path <- "../../rawdata/kaiaulu/sentiment/kaiaulu_comment_sentiments.csv"
 has_sentiment_data <- file.exists(sentiment_predictions_path)
 ```
 

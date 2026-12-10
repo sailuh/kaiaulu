@@ -377,6 +377,7 @@ reference:
   - get_pipermail_domain
   - get_pipermail_input_file
   - get_pipermail_path
+  - get_prediction_dataset_filepath
   - get_srcml_filepath
   - get_substring_filepath
   - get_topics

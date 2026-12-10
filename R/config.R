@@ -985,6 +985,25 @@ get_tool_project <- function(tool_name, config_file) {
   return(tool_path)
 }
 
+#' Returns sentiment classifier prediction dataset filepath
+#'
+#' @description This function retrieves the filepath where the prediction will be stored
+#' for the sentiment classifier.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The folder path for sentiment predictions as a string.
+#' @export
+get_prediction_dataset_filepath <- function(config_file) {
+
+  prediction_dataset_filepath <- config_file[["tool"]][["sentiment"]][["prediction_dataset_filepath"]]
+
+  if (is.null(prediction_dataset_filepath)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(prediction_dataset_filepath)
+}
+
 #' Returns the depends code language for analysis.
 #'
 #' @description This function returns the specified code language that should
