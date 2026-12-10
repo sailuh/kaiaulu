@@ -12,9 +12,9 @@ vignette: >
 
 # Introduction
 
-This notebook presents the functionality of the following functions from `metric.R` that measure developer engagement: `engagement_communication()`, `engagement_sentiment()`, `productivity_author_commits()`, and `productivity_author_churn()`.
+This notebook presents the functionality of the following functions from `metric.R` that measure developer engagement: `engagement_communication()`, `engagement_sentiment()`, `engagement_sentiment_share()`, `engagement_initiating_responding()`, `engagement_code_reviews()`, `engagement_responses_received()`, `productivity_author_commits()`, and `productivity_author_churn()`.
 
-All four metrics are computed on the same time windows, which are specified in the project configuration file. Every output table therefore has the columns `start_datetime` and `end_datetime`, and the tables can be joined on them. The sentiment labels themselves are obtained with a separate pipeline, covered in `sentiment_analysis.Rmd`.
+All metrics are computed on the same time windows, which are specified in the project configuration file. Every output table therefore has the columns `start_datetime` and `end_datetime`, and the tables can be joined on them. The sentiment labels themselves are obtained with the sentiment classifier, whose output this notebook reads from the path in the project configuration file.
 
 ```{r}
 rm(list = ls())
