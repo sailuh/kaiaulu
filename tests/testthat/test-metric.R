@@ -179,59 +179,57 @@ resp_reviews <- data.table(
   body = c("", "Looks good", "pending")
 )
 
-test_that("identify responses applies the strict rule", {
+test_that("identify responses takes each reply as a response to the post before it", {
   result <- identify_responses_to_author(resp_issues, resp_comments, resp_reviews)
 
-  # bob's comment 12 is the first response to alice's issue
+  # bob's comment 12 follows alice's comment 11 (1:00), so it responds to alice after 5 hours
   expect_equal(result[response_id == "12"]$author_login, "alice")
-  expect_equal(result[response_id == "12"]$rule, "first_response")
-  expect_equal(result[response_id == "12"]$response_hours, 6)
-  # carol quotes alice's opening post. As a later reply it is not the first response.
-  expect_equal(result[response_id == "13"]$author_login, "alice")
-  expect_equal(result[response_id == "13"]$rule, "quote")
-  # alice mentions carol, who posted before, and dave, who did not post, so only carol counts
+  expect_equal(result[response_id == "12"]$response_hours, 5)
+  # carol's comment 13 follows bob's comment, and alice's comment 14 follows carol's
+  expect_equal(result[response_id == "13"]$author_login, "bob")
+  expect_equal(result[response_id == "13"]$response_hours, 18)
   expect_equal(result[response_id == "14"]$author_login, "carol")
   expect_equal(result[response_id == "14"]$response_hours, 24)
-  # alice's own first comment, the review on bob's own PR, the pending review and
-  # the comment on an unknown thread are not responses
-  expect_false(any(c("11", "21", "23", "15") %in% result$response_id))
-  # alice's review is the first response to bob's PR
-  expect_equal(result[response_id == "22"]$rule, "first_response")
+  # alice's review follows bob's own review on his PR, so it responds to bob
   expect_equal(result[response_id == "22"]$author_login, "bob")
+  expect_equal(result[response_id == "22"]$response_type, "review")
+  expect_equal(result[response_id == "22"]$response_hours, 23)
+  # alice's comment after her own opening post, bob's review after his own PR, the
+  # pending review and the comment on an unknown thread are not responses
+  expect_false(any(c("11", "21", "23", "15") %in% result$response_id))
   expect_equal(nrow(result), 4)
 })
 
-test_that("identify responses keeps a response once per developer, with the latest prompt", {
+test_that("identify responses does not count a reply to oneself", {
   comments <- data.table(
-    comment_id = c(31, 32),
-    issue_url = rep("https://api.github.com/repos/o/r/issues/1", 2),
-    comment_user_login = c("alice", "bob"),
-    created_at = as.POSIXct(c("2024-01-01 02:00:00", "2024-01-01 03:00:00"), tz = "UTC"),
-    body = c("More details here.", "@alice I can take this.")
+    comment_id = c(31, 32, 33),
+    issue_url = rep("https://api.github.com/repos/o/r/issues/1", 3),
+    comment_user_login = c("bob", "bob", "alice"),
+    created_at = as.POSIXct(c("2024-01-01 02:00:00", "2024-01-01 03:00:00", "2024-01-01 07:00:00"), tz = "UTC")
   )
   result <- identify_responses_to_author(resp_issues, comments)
 
-  # bob's comment is both the first response and a mention of alice. The mention
-  # answers alice's later comment, so it is kept, 1 hour after that comment.
-  expect_equal(nrow(result), 1)
-  expect_equal(result$rule, "mention")
-  expect_equal(result$response_hours, 1)
+  # bob responds to alice's opening post, then follows himself, then alice responds to bob's last comment
+  expect_equal(result$response_id, c("31", "33"))
+  expect_equal(result$author_login, c("alice", "bob"))
+  expect_equal(result$response_hours, c(2, 4))
 })
 
 test_that("engagement responses received counts responses and median hours per window", {
   responses <- identify_responses_to_author(resp_issues, resp_comments, resp_reviews)
   result <- engagement_responses_received(responses, time_windows)
 
-  # Window 1 (Jan 1 to Jan 31): alice gets 2 responses, carol 1. Window 2: bob gets 1.
-  expect_equal(result[author_login == "alice"]$response_count, c(2L, 0L, 0L))
-  expect_equal(result[author_login == "alice"]$median_response_hours[1], (6 + 24) / 2)
+  # Window 1 (Jan 1 to Jan 31): alice, bob and carol get 1 response each. Window 2: bob gets 1.
+  expect_equal(result[author_login == "alice"]$response_count, c(1L, 0L, 0L))
+  expect_equal(result[author_login == "alice"]$median_response_hours[1], 5)
   expect_true(is.na(result[author_login == "alice"]$median_response_hours[2]))
-  expect_equal(result[author_login == "bob"]$response_count, c(0L, 1L, 0L))
+  expect_equal(result[author_login == "bob"]$response_count, c(1L, 1L, 0L))
+  expect_equal(result[author_login == "bob"]$median_response_hours[1:2], c(18, 23))
   expect_equal(result[author_login == "carol"]$median_response_hours[1], 24)
 })
 
 test_that("identify responses stops on missing columns", {
-  expect_error(identify_responses_to_author(resp_issues[, -"body"], resp_comments), "body")
+  expect_error(identify_responses_to_author(resp_issues[, -"issue_user_login"], resp_comments), "issue_user_login")
 })
 
 # Git log: Author A makes commit c1 (two files) in window 1 and c2 in window 3.

@@ -157,7 +157,7 @@ project_git <- project_git  %>%
 # Engagement Metric
 
 ## Obtaining the Input Data
-We can obtain commit comments, such as those from GitHub, by following `download_github_issue_comments.Rmd`. The comments are read from `issue_or_pr_comment` in the project configuration file. Download the comments of the whole project history, not only those of the analysis period: the Responses Received section below needs to know who commented first on each issue or pull request, and with only recent comments, the first comment in the data could be a late reply to an old issue. We'll read in the json files we downloaded as data tables and bind them to one data table as our input data for the `engagement_communication()` function. A comment downloaded more than once (for example, by two downloads with overlapping date ranges) is kept once.
+We can obtain commit comments, such as those from GitHub, by following `download_github_issue_comments.Rmd`. The comments are read from `issue_or_pr_comment` in the project configuration file. Download the comments of the whole project history, not only those of the analysis period: the Responses Received section below needs the post before each comment, and with only recent comments, a late reply to an old issue would be matched to the wrong post. We'll read in the json files we downloaded as data tables and bind them to one data table as our input data for the `engagement_communication()` function. A comment downloaded more than once (for example, by two downloads with overlapping date ranges) is kept once.
 
 ```{r}
 comment_files <- list.files(
@@ -429,15 +429,11 @@ ggplot(engagement_code_reviews_output, aes(x = start_datetime, y = review_count,
 
 ## Responses Received
 
-Engagement is not only what a developer sends, but also how others respond to them. `identify_responses_to_author()` finds the comments and reviews that respond to a developer, with a strict rule:
+Engagement is not only what a developer sends, but also how others respond to them. `identify_responses_to_author()` finds the comments and reviews that respond to a developer. GitHub does not record which post a comment replies to, so each comment or review is taken as a response to the post right before it in the same issue or pull request, unless both are by the same developer. The first comment or review responds to the opening post.
 
-* the first comment or review by someone else on an issue or pull request the developer opened (`first_response`),
-* a later comment or review that @mentions the developer, after the developer posted in the same issue or pull request (`mention`),
-* a later comment or review that quotes one of the developer's earlier posts in the same issue or pull request (`quote`).
+Each response has a `response_hours`: the time from the previous post to the response. `engagement_responses_received()` then counts, for each developer and time window, how many responses they received and the median response time in hours. A window without responses has a count of 0 and an NA median.
 
-Each response has a `response_hours`: the time from the post it answers to the response. `engagement_responses_received()` then counts, for each developer and time window, how many responses they received and the median response time in hours. A window without responses has a count of 0 and an NA median.
-
-It uses the issues, comments and reviews read above. Bot accounts are removed as responders before the responses are identified, so a bot comment is never a first response, and as developers afterwards.
+It uses the issues, comments and reviews read above. Bot accounts are removed before the responses are identified, so a bot comment is never taken as the post a developer responds to, and as developers afterwards.
 
 ```{r eval = has_review_data}
 # Remove reviews by authors listed in the project configuration file (e.g. bot accounts).
@@ -460,10 +456,6 @@ responses <- filter_by_reply_author_substring(
   file_column_name = "author_login",
   case_insensitive = TRUE
 )
-
-# Number of responses found by each rule
-responses[, .N, by = rule]  %>%
-  gt(auto_align = FALSE)
 ```
 
 ```{r eval = has_review_data}

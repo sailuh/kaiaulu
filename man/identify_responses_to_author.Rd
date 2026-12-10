@@ -9,48 +9,37 @@ identify_responses_to_author(issues, comments, reviews = NULL)
 \arguments{
 \item{issues}{a data table of issues and pull requests, as returned by
 \code{\link{github_parse_project_issue}}. It needs the columns `url`,
-`issue_number`, `issue_user_login`, `created_at` (POSIXct) and `body`.}
+`issue_number`, `issue_user_login` and `created_at` (POSIXct).}
 
 \item{comments}{a data table of issue and pull request comments, as returned by
 \code{\link{github_parse_project_issue_or_pr_comments}}. It needs the columns
-`comment_id`, `issue_url`, `comment_user_login`, `created_at` (POSIXct) and `body`.}
+`comment_id`, `issue_url`, `comment_user_login` and `created_at` (POSIXct).}
 
 \item{reviews}{a data table of pull request reviews, as returned by
 \code{\link{github_parse_project_pull_request_reviews}}. It needs the columns
-`review_id`, `reviewer`, `submitted_at` (POSIXct), `pull_request_url` and `body`.
+`review_id`, `reviewer`, `submitted_at` (POSIXct) and `pull_request_url`.
 Pass NULL to use comments only.}
 }
 \value{
 a data table with one row per response and the columns
 response_id | response_type | responder_login | author_login | issue_url |
-rule | prompt_at | response_at | response_hours.
+prompt_at | response_at | response_hours.
 `author_login` is the developer who was responded to, and `response_type` is
 "comment" or "review". `response_id` is the comment or review id.
 }
 \description{
 Finds, on GitHub issues and pull requests, the comments and reviews
-that respond to a developer, using a strict rule. A comment or review responds to
-developer D if any of these holds:
-\itemize{
-  \item \strong{first_response}: it is the first comment or review by someone
-  other than D on an issue or pull request D opened. It responds to the opening
-  post, so `prompt_at` is the issue or pull request creation time.
-  \item \strong{mention}: it \code{@}mentions D, and D posted earlier in the
-  same issue or pull request (opened it, commented or reviewed). `prompt_at` is
-  D's latest post before it. A mention of someone who has not posted in the
-  thread yet is a request, not a response, so it is not counted.
-  \item \strong{quote}: it quotes (Markdown lines starting with ">") a line of
-  at least 10 characters from an earlier post by D in the same issue or pull
-  request. `prompt_at` is the time of the latest such post.
-}
-A post never responds to its own author. If one comment or review responds to
-the same developer by more than one rule, it is kept once, with the latest
-`prompt_at` (the post it most directly answers). One comment or review can
-respond to several developers.
+that respond to a developer. GitHub does not record which post a comment replies
+to, so each comment or review is taken as a response to the post right before it
+in the same issue or pull request. The first comment or review responds to the
+opening post. A post right after a post by the same author is not a response,
+since a developer does not respond to themselves. `prompt_at` is the time of the
+previous post, and `response_hours` the time from it to the response.
 
 Reviews without a `submitted_at` (pending) are ignored. Comments and reviews whose
 issue or pull request is not in `issues` are ignored, since who opened it is
-unknown. Use the issues of the whole project history.
+unknown. Use the comments and issues of the whole project history: with only
+recent comments, the previous post of a comment may be missing.
 }
 \seealso{
 \code{\link{engagement_responses_received}} to count responses per time window
