@@ -387,8 +387,10 @@ reference:
   - get_understand_output_path
   - get_understand_project_path
   - get_window_end_commit
+  - get_window_end_datetime
   - get_window_size
   - get_window_start_commit
+  - get_window_start_datetime
 - title: __Interval__
   desc:  Provides different types of interval windows (e.g. release) for metric functions.
 - contents:

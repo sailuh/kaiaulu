@@ -61,8 +61,8 @@ filter:
 
 analysis:
   window:
-    start_commit: 7e7afbad38fb927063ca3f2d271a9adbaeee925b
-    end_commit: 5bbdbb2834df02971e604cb20207f2d25e3acc56
+    start_datetime: 2020-04-18 07:42:11
+    end_datetime: 2026-10-14 07:42:11
     size_days: 30
 
 tool:
@@ -76,7 +76,7 @@ What this file tells the R Notebook is where to find the git log on your compute
 
 In the project configuration file we also specify filters. They tell this notebook what to keep after the `.` in a filename (i.e. what it ends with), and what it should **not** keep based on any word within the entire filepath name. For example, in APR unit tests are prefix with the word `_test`. In trying to reproduce related work, we found neglecting file filters led metrics such as `churn` blown out of proportion, for it includes many nonsensical file changes. The `replies` filter lists substrings of author names to remove from the communication data, such as bot accounts, so they are not counted as developers.
 
-The `analysis: window:` section specifies the period of the analysis, from `start_commit` to `end_commit`, and splits it into consecutive, non-overlapping windows of `size_days` days. This is the same windowing used in `social_smell_showcase.Rmd`, so the metrics of this notebook can be placed in the same table as the social smells. The `tool: sentiment:` section points to the sentiment classifier output, which this notebook reads as sentiment labels.
+The `analysis: window:` section specifies the period of the analysis, from `start_datetime` to `end_datetime` (UTC), and splits it into consecutive, non-overlapping windows of `size_days` days. The period is set by datetime because it covers the whole comment history, which starts before the first commit of interest. The windows follow the same rules as `social_smell_showcase.Rmd`, so other analyses that use the same configuration file get the same windows. The `tool: sentiment:` section points to the sentiment classifier output, which this notebook reads as sentiment labels.
 
 The file makes all assumptions explicit to you when using the code. Note these assumptions are not universal: They are particular to this project alone. This is why this lives in a project configuration file, instead of the codebase. Kaiaulu git repository `/conf` folder includes a few existing projects with that information. The idea is that we save time on the long run without having to look again on the project website manually.
 
@@ -103,8 +103,8 @@ github_pr_review_path <- get_github_pr_review_path(conf, "project_key_1")
 sentiment_predictions_path <- get_prediction_dataset_filepath(conf)
 
 # Analysis time windows
-window_start_commit <- get_window_start_commit(conf)
-window_end_commit <- get_window_end_commit(conf)
+window_start_datetime <- get_window_start_datetime(conf)
+window_end_datetime <- get_window_end_datetime(conf)
 window_size <- get_window_size(conf)
 ```
 
@@ -113,7 +113,7 @@ This is all the project configuration files are used for. If you inspect the var
 # Analysis Time Windows
 
 ## Obtaining the Git Log
-Our first step is to parse the git log. Many of the variables in Kaiaulu are tables, which makes it easier to export and manually inspect the data at any step of the analysis. We parse it first because the time windows start and end at the commits specified in the project configuration file.
+Our first step is to parse the git log. Many of the variables in Kaiaulu are tables, which makes it easier to export and manually inspect the data at any step of the analysis. The commit and churn metrics below use it.
 
 ```{r}
 git_checkout(git_branch,git_repo_path)
@@ -133,11 +133,11 @@ project_git$author_datetimetz <- as.POSIXct(
 ```
 
 ## Creating the Time Windows
-The analysis period starts at the time of `start_commit` and ends at the time of `end_commit`. `create_time_windows()` splits it into consecutive, non-overlapping windows of `size_days` days. A window includes its `start_datetime` and excludes its `end_datetime`. If the period is not a multiple of `size_days`, the last incomplete window is discarded, so no metric is calculated over a smaller interval.
+The analysis period starts at `start_datetime` and ends at `end_datetime` of the project configuration file, both in UTC. `create_time_windows()` splits it into consecutive, non-overlapping windows of `size_days` days. A window includes its `start_datetime` and excludes its `end_datetime`. If the period is not a multiple of `size_days`, the last incomplete window is discarded, so no metric is calculated over a smaller interval.
 
 ```{r}
-window_start_datetime <- get_date_from_commit_hash(project_git, window_start_commit)
-window_end_datetime <- get_date_from_commit_hash(project_git, window_end_commit)
+window_start_datetime <- as.POSIXct(window_start_datetime, format = "%Y-%m-%d %H:%M:%S", tz = "UTC")
+window_end_datetime <- as.POSIXct(window_end_datetime, format = "%Y-%m-%d %H:%M:%S", tz = "UTC")
 time_windows <- create_time_windows(window_start_datetime, window_end_datetime, window_size)
 head(time_windows) %>%
   gt(auto_align = FALSE)

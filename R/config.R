@@ -1341,6 +1341,52 @@ get_window_end_commit <- function(config_file) {
   return(end_commit)
 }
 
+#' Returns the starting datetime for a window for analysis.
+#'
+#' @description This function returns the starting datetime for a window of
+#' time for analysis, that is specified in the input parameter `config_file`.
+#' The input, `config_file` must be a parsed configuration file. The function
+#' will inform the user if the start datetime exists in the parsed
+#' configuration file, `config_file`.
+#'
+#' @param config_file The parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The start datetime for a window for analysis, as written in the
+#' configuration file (e.g. "2020-04-18 07:42:11").
+#' @export
+get_window_start_datetime <- function(config_file) {
+
+  start_datetime <- config_file[["analysis"]][["window"]][["start_datetime"]]
+
+  if (is.null(start_datetime)) {
+    warning("Attribute does not exist in the configuration file.")
+  }
+
+  return(start_datetime)
+}
+
+#' Returns the ending datetime for a window for analysis.
+#'
+#' @description This function returns the ending datetime for a window of
+#' time for analysis, that is specified in the input parameter `config_file`.
+#' The input, `config_file` must be a parsed configuration file. The function
+#' will inform the user if the end datetime exists in the parsed
+#' configuration file, `config_file`.
+#'
+#' @param config_file The parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The end datetime for a window for analysis, as written in the
+#' configuration file (e.g. "2026-10-14 07:42:11").
+#' @export
+get_window_end_datetime <- function(config_file) {
+
+  end_datetime <- config_file[["analysis"]][["window"]][["end_datetime"]]
+
+  if (is.null(end_datetime)) {
+    warning("Attribute does not exist in the configuration file.")
+  }
+
+  return(end_datetime)
+}
+
 #' Returns the size of a window for analysis.
 #'
 #' @description This function returns the size of a window, that is
