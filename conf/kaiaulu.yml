@@ -239,3 +239,7 @@ analysis:
 
 sentiment:
   labeled_comments: ../../rawdata/kaiaulu/sentiment/kaiaulu_comments_sentiment.csv
+  window_table_output: ../../rawdata/kaiaulu/sentiment/sentiment_and_radio_silence_by_window.csv
+  window_missing_links_output: ../../rawdata/kaiaulu/sentiment/missing_links_by_window.csv
+  bot_accounts: codecov
+  dv8_cluster_table: ../../rawdata/kaiaulu/sentiment/dv8_cluster_table.csv

@@ -38,7 +38,7 @@ The pipeline proceeds as follows:
 
 # Project Configuration
 
-The labeled replies are read from the path in the `sentiment` section of the configuration file, as a CSV with the columns `reply_id` and `polarity`, where 0 is neutral, 1 is positive and 2 is negative.
+The labeled replies are read from the path in the `sentiment` section of the configuration file, as a CSV with the columns `reply_id` and `polarity`, where the polarity is neutral, positive or negative (the numbers 0, 1 and 2 are also accepted).
 
 ```{r}
 tool <- parse_config("../tools.yml")
@@ -92,7 +92,10 @@ Each reply gets the label of the classifier, matched by reply id. Replies that w
 
 ```{r}
 labels <- fread(sentiment_labeled_path, colClasses = "character")
-polarity_to_sentiment <- c("0" = "neutral", "1" = "positive", "2" = "negative")
+labels$polarity <- tolower(trimws(labels$polarity))
+polarity_to_sentiment <- c("0" = "neutral", "1" = "positive", "2" = "negative",
+                           "neutral" = "neutral", "positive" = "positive", "negative" = "negative")
+stopifnot(all(labels$polarity %in% names(polarity_to_sentiment)))
 project_github_replies$sentiment <- polarity_to_sentiment[
   labels$polarity[match(project_github_replies$reply_id, labels$reply_id)]]
 table(project_github_replies$sentiment, useNA = "ifany")

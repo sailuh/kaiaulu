@@ -1,0 +1,249 @@
+---
+title: "Smells by Window Showcase"
+output:
+  html_document:
+    toc: true
+    number_sections: true
+vignette: >
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteIndexEntry{Smells by Window Showcase}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+rm(list = ls())
+seed <- 1
+set.seed(seed)
+```
+
+```{r warning=FALSE,message=FALSE}
+require(kaiaulu)
+require(igraph)
+require(data.table)
+require(yaml)
+require(stringi)
+require(gt)
+```
+
+# Introduction
+
+This notebook computes radio silence and missing links for each time window, using the hierarchy layers, and writes the results to CSV files so other tools can use them without editing this notebook. For example, Pykumu reads the first table to find which metrics cause which.
+
+The pipeline proceeds as follows:
+
+1. Parse GitHub issue and pull request replies, and attach the sentiment label of each reply
+2. Cluster the communication network of the whole project with DV8 DR Space to get the hierarchy layers
+3. Parse the git log and match its author names to the reply names
+4. Split the history into non-overlapping windows of `size_days` days
+5. For each window, count the replies, the share of positive and negative replies, the radio silence smells and the missing links
+6. Write the tables to the paths in the configuration file
+
+A window with no replies has nothing to check, so its smells are left empty (`NA`) and not 0. A window with replies but no commits has radio silence, but no missing links.
+
+# Project Configuration
+
+The window size comes from `analysis: window: size_days`. The labeled replies are read from `sentiment: labeled_comments`, as a CSV with the columns `reply_id` and `polarity`. The output paths come from `sentiment: window_table_output` and `sentiment: window_missing_links_output`.
+
+```{r}
+tool <- parse_config("../tools.yml")
+conf <- parse_config("../conf/kaiaulu.yml")
+
+perceval_path              <- get_tool_project("perceval", tool)
+dv8_path                   <- get_tool_project("dv8", tool)
+
+git_repo_path              <- get_git_repo_path(conf)
+git_branch                 <- get_git_branches(conf)[1]
+
+github_issue_path          <- get_github_issue_path(conf, "project_key_1")
+github_pull_request_path   <- get_github_pull_request_path(conf, "project_key_1")
+github_reply_path          <- get_github_issue_or_pr_comment_path(conf, "project_key_1")
+github_commit_path         <- get_github_commit_path(conf, "project_key_1")
+github_pr_comments_path    <- get_github_pr_comments_path(conf, "project_key_1")
+
+# Filters
+file_extensions            <- get_file_extensions(conf)
+substring_filepath         <- get_substring_filepath(conf)
+
+# Window
+window_size                <- get_window_size(conf)
+
+# DV8 parameters
+project_path <- get_dv8_folder_path(conf)
+project_name <- stringi::stri_split_regex(sub("/$", "", project_path), pattern = "/")[[1]]
+project_name <- project_name[length(project_name)]
+
+# Sentiment
+sentiment_labeled_path     <- conf[["sentiment"]][["labeled_comments"]]
+window_table_path          <- conf[["sentiment"]][["window_table_output"]]
+window_missing_links_path  <- conf[["sentiment"]][["window_missing_links_output"]]
+bots                       <- conf[["sentiment"]][["bot_accounts"]]
+```
+
+# Replies and Sentiment
+
+Bot accounts are removed first, so they do not show up as authors in the networks. Each reply gets the label of the classifier, matched by reply id. Replies that were not labeled, such as issue and pull request descriptions, have no sentiment.
+
+```{r}
+project_github_replies <- parse_github_replies(
+  issues_json_folder_path        = github_issue_path,
+  pull_requests_json_folder_path = github_pull_request_path,
+  comments_json_folder_path      = github_reply_path,
+  commit_json_folder_path        = github_commit_path,
+  pr_comments_json_folder_path   = github_pr_comments_path
+)
+
+project_github_replies <- project_github_replies[
+  !grepl(bots, reply_from, ignore.case = TRUE) &
+  !grepl(bots, reply_to, ignore.case = TRUE)]
+
+labels <- fread(sentiment_labeled_path, colClasses = "character")
+labels$polarity <- tolower(trimws(labels$polarity))
+polarity_to_sentiment <- c("0" = "neutral", "1" = "positive", "2" = "negative",
+                           "neutral" = "neutral", "positive" = "positive", "negative" = "negative")
+stopifnot(all(labels$polarity %in% names(polarity_to_sentiment)))
+project_github_replies$sentiment <- polarity_to_sentiment[
+  labels$polarity[match(project_github_replies$reply_id, labels$reply_id)]]
+table(project_github_replies$sentiment, useNA = "ifany")
+
+project_github_replies$reply_datetime <- as.POSIXct(project_github_replies$reply_datetimetz,
+                                                    format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+```
+
+# DV8 Layers
+
+The layers come from the communication network of the whole project, and are reused in every window. The network is exported as a DSM, clustered by DR Space, and the clusters are parsed into a table with one row per author, with its module and layer. If `sentiment: dv8_cluster_table` points to an existing CSV with this table, it is read instead and DV8 is not run.
+
+```{r}
+mail_network <- bipartite_graph_projection(
+  transform_reply_to_bipartite_network(project_github_replies),
+  mode = TRUE, weight_scheme_function = weight_scheme_sum_edges)
+
+# DV8 is not available on every machine, so a cluster table made earlier can be used instead
+dv8_cluster_table_path <- conf[["sentiment"]][["dv8_cluster_table"]]
+if(!is.null(dv8_cluster_table_path) && file.exists(dv8_cluster_table_path)){
+  cluster_table <- fread(dv8_cluster_table_path)
+} else {
+  dir.create(path.expand(project_path), showWarnings = FALSE, recursive = TRUE)
+
+  adsmj_path <- file.path(project_path, paste0(project_name, "-author-hdsm.json"))
+  graph_to_dsmj(mail_network, dsmj_path = adsmj_path,
+                dsmj_name = paste0(project_name, "-author-hdsm"))
+
+  adsmb_path <- file.path(project_path, paste0(project_name, "-author-hdsm.dv8-dsm"))
+  dv8_dsmj_to_dsmb(dv8_path = dv8_path, dsmj_path = adsmj_path, dsmb_path = adsmb_path)
+
+  clsx_path <- file.path(project_path, paste0(project_name, "-author-clsx.dv8-clsx"))
+  dv8_mdsmb_to_hierclsxb(dv8_path = dv8_path, mdsmb_path = adsmb_path,
+                          hierclsxb_path = clsx_path, recursive = TRUE)
+
+  clsxj_path <- file.path(project_path, paste0(project_name, "-author-clsx.json"))
+  dv8_clsxb_to_clsxj(dv8_path = dv8_path, clsxb_path = clsx_path, clsxj_path = clsxj_path)
+
+  cluster_table <- parse_dv8_clusters(clsxj_path)
+}
+cluster_table[, .N, by = .(layer, module)][order(layer, module)] %>%
+  gt(auto_align = FALSE)
+```
+
+# Git Log
+
+Parse the git log into a table, keeping only the file extensions of interest. Git names look like `Name <email>`, and reply names look like `Name email`, so the git names are replaced with the reply names, matched by email. Commits from an author who never replied are dropped, since they are not in the communication network.
+
+```{r}
+git_checkout(git_branch, git_repo_path)
+project_git <- parse_gitlog(perceval_path, git_repo_path)
+project_git <- project_git %>%
+  filter_by_file_extension(file_extensions, "file_pathname") %>%
+  filter_by_filepath_substring(substring_filepath, "file_pathname")
+
+git_email <- sub(".*<(.*)>.*", "\\1", project_git$author_name_email)
+reply_email <- ifelse(grepl("@", project_github_replies$reply_from),
+                      sub(".*\\s(\\S+@\\S+)$", "\\1", project_github_replies$reply_from), NA)
+email_to_name <- unique(data.table(email = reply_email,
+                                   name = project_github_replies$reply_from)[!is.na(email)])
+email_to_name <- email_to_name[!duplicated(email)]
+
+project_git$author_name_email <- email_to_name$name[match(git_email, email_to_name$email)]
+project_git <- project_git[!is.na(author_name_email)]
+
+project_git$git_datetime <- as.POSIXct(strptime(project_git$author_datetimetz,
+                                                "%a %b %d %H:%M:%S %Y %z", tz = "UTC"))
+nrow(project_git)
+```
+
+# Smells per Window
+
+The windows start at the first labeled reply. The start of a window is included and the end is excluded. The last incomplete window is discarded, so the metrics are never computed on a shorter window.
+
+```{r}
+project_graph <- function(graph){
+  bipartite_graph_projection(graph, mode = TRUE,
+                             weight_scheme_function = weight_scheme_sum_edges)
+}
+
+start <- min(project_github_replies[!is.na(sentiment)]$reply_datetime, na.rm = TRUE)
+end   <- max(project_github_replies$reply_datetime, na.rm = TRUE)
+num_windows <- floor(as.numeric(difftime(end, start, units = "days")) / window_size)
+window_boundaries <- start + as.difftime(window_size * 0:num_windows, units = "days")
+datetime_format <- "%Y-%m-%dT%H:%M:%SZ"
+
+windows <- list()
+for(i in seq_len(num_windows)){
+  window_start <- window_boundaries[i]
+  window_end   <- window_boundaries[i + 1]
+
+  window_replies <- project_github_replies[reply_datetime >= window_start &
+                                           reply_datetime < window_end]
+  window_git <- project_git[git_datetime >= window_start & git_datetime < window_end]
+
+  labeled <- window_replies[!is.na(sentiment)]
+  message_count  <- nrow(labeled)
+  share_positive <- NA_real_
+  share_negative <- NA_real_
+  if(message_count > 0){
+    share_positive <- sum(labeled$sentiment == "positive") / message_count
+    share_negative <- sum(labeled$sentiment == "negative") / message_count
+  }
+
+  radio_silence_count <- NA_integer_
+  missing_link_count  <- NA_integer_
+
+  if(nrow(window_replies) > 0){
+    mail_graph <- project_graph(transform_reply_to_bipartite_network(window_replies))
+
+    boundary_spanners <- smell_radio_silence_by_layer(mail_graph, cluster_table)
+    # Layers without a boundary spanner are returned as NA, which are not counted
+    radio_silence_count <- length(na.omit(unique(boundary_spanners$boundary_spanner)))
+
+    if(nrow(window_git) > 0){
+      code_graph <- project_graph(transform_gitlog_to_bipartite_network(window_git,
+                                                                        mode = "author-file"))
+      missing_links <- smell_missing_links_by_layer(mail_graph, code_graph, cluster_table)
+      # A pair is counted once, even if it is missing a link in more than one layer
+      missing_link_count <- nrow(unique(data.table(
+        dev_1 = pmin(missing_links$developer_1, missing_links$developer_2),
+        dev_2 = pmax(missing_links$developer_1, missing_links$developer_2))))
+    }
+  }
+
+  windows[[i]] <- data.table(start_datetime = format(window_start, datetime_format),
+                             end_datetime = format(window_end, datetime_format),
+                             message_count, share_positive, share_negative,
+                             radio_silence_count, missing_link_count)
+}
+smells_by_window <- rbindlist(windows)
+head(smells_by_window, 10) %>%
+  gt(auto_align = FALSE)
+```
+
+# Write the Tables
+
+The first table has the columns Pykumu expects. The missing links go to a separate table, so they are not picked up as an extra variable by the causal search.
+
+```{r}
+fwrite(smells_by_window[, .(start_datetime, end_datetime, message_count,
+                            share_positive, share_negative, radio_silence_count)],
+       window_table_path)
+fwrite(smells_by_window[, .(start_datetime, end_datetime, missing_link_count)],
+       window_missing_links_path)
+```
