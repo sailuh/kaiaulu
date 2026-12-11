@@ -86,7 +86,7 @@ project_github_replies <- parse_github_replies(
 )
 
 # Remove bot accounts so they are not counted as authors
-bots <- "codecov"
+bots <- conf[["sentiment"]][["bot_accounts"]]
 project_github_replies <- project_github_replies[
   !grepl(bots, reply_from, ignore.case = TRUE) &
   !grepl(bots, reply_to, ignore.case = TRUE)]

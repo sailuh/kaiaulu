@@ -271,6 +271,7 @@ reference:
   - motif_factory_anti_triangle
   - motif_factory_anti_square
   - smell_missing_links
+  - smell_missing_links_by_layer
   - smell_organizational_silo
   - smell_sociotechnical_congruence
   - smell_radio_silence

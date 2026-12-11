@@ -238,7 +238,7 @@ analysis:
 #      - 2013-11-01 00:00:00
 
 sentiment:
-  labeled_comments: ../../rawdata/kaiaulu/sentiment/kaiaulu_comments_sentiment.csv
+  labeled_comments: ../../rawdata/kaiaulu/sentiment/kaiaulu_comments_sentiment_merged.csv
   window_table_output: ../../rawdata/kaiaulu/sentiment/sentiment_and_radio_silence_by_window.csv
   window_missing_links_output: ../../rawdata/kaiaulu/sentiment/missing_links_by_window.csv
   bot_accounts: codecov
