@@ -1,0 +1,194 @@
+---
+title: "Missing Link by Sentiment Showcase"
+output:
+  html_document:
+    toc: true
+    number_sections: true
+vignette: >
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteIndexEntry{Missing Link by Sentiment Showcase}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+rm(list = ls())
+seed <- 1
+set.seed(seed)
+```
+
+```{r warning=FALSE,message=FALSE}
+require(kaiaulu)
+require(igraph)
+require(data.table)
+require(yaml)
+require(stringi)
+require(gt)
+```
+
+# Introduction
+
+This notebook demonstrates how to compute missing links using the sentiment of the replies. A missing link is a pair of developers who collaborate on the same files in the git log, but do not communicate with each other. The smell only checks if a communication link exists, so the sentiment is applied by choosing which replies count as communication.
+
+The pipeline proceeds as follows:
+
+1. Parse GitHub issue and pull request replies, and attach the sentiment label of each reply
+2. Parse the git log and transform it into an author-author collaboration network
+3. Build one author-author communication network for each choice of replies
+4. Count missing links on each network with `smell_missing_links`
+
+# Project Configuration
+
+The labeled replies are read from the path in the `sentiment` section of the configuration file, as a CSV with the columns `reply_id` and `polarity`, where the polarity is neutral, positive or negative (the numbers 0, 1 and 2 are also accepted).
+
+```{r}
+tool <- parse_config("../tools.yml")
+conf <- parse_config("../conf/kaiaulu.yml")
+
+perceval_path              <- get_tool_project("perceval", tool)
+
+git_repo_path              <- get_git_repo_path(conf)
+git_branch                 <- get_git_branches(conf)[1]
+
+github_issue_path          <- get_github_issue_path(conf, "project_key_1")
+github_pull_request_path   <- get_github_pull_request_path(conf, "project_key_1")
+github_reply_path          <- get_github_issue_or_pr_comment_path(conf, "project_key_1")
+github_commit_path         <- get_github_commit_path(conf, "project_key_1")
+github_pr_comments_path    <- get_github_pr_comments_path(conf, "project_key_1")
+
+# Filters
+file_extensions            <- get_file_extensions(conf)
+substring_filepath         <- get_substring_filepath(conf)
+
+# Sentiment
+sentiment_labeled_path     <- conf[["sentiment"]][["labeled_comments"]]
+```
+
+# Communication Network
+
+## Parse GitHub Replies
+
+Parse all GitHub issues, pull requests, and comments into a single reply table. Bot accounts such as `codecov[bot]` are removed first, so they do not show up as authors in the network.
+
+```{r}
+project_github_replies <- parse_github_replies(
+  issues_json_folder_path        = github_issue_path,
+  pull_requests_json_folder_path = github_pull_request_path,
+  comments_json_folder_path      = github_reply_path,
+  commit_json_folder_path        = github_commit_path,
+  pr_comments_json_folder_path   = github_pr_comments_path
+)
+
+# Remove bot accounts so they are not counted as authors
+bots <- conf[["sentiment"]][["bot_accounts"]]
+project_github_replies <- project_github_replies[
+  !grepl(bots, reply_from, ignore.case = TRUE) &
+  !grepl(bots, reply_to, ignore.case = TRUE)]
+nrow(project_github_replies)
+```
+
+## Attach the Sentiment
+
+Each reply gets the label of the classifier, matched by reply id. Replies that were not labeled, such as issue and pull request descriptions, have no sentiment.
+
+```{r}
+labels <- fread(sentiment_labeled_path, colClasses = "character")
+labels$polarity <- tolower(trimws(labels$polarity))
+polarity_to_sentiment <- c("0" = "neutral", "1" = "positive", "2" = "negative",
+                           "neutral" = "neutral", "positive" = "positive", "negative" = "negative")
+stopifnot(all(labels$polarity %in% names(polarity_to_sentiment)))
+project_github_replies$sentiment <- polarity_to_sentiment[
+  labels$polarity[match(project_github_replies$reply_id, labels$reply_id)]]
+table(project_github_replies$sentiment, useNA = "ifany")
+```
+
+# Collaboration Network
+
+## Parse the Git Log
+
+Parse the git log into a table, keeping only the file extensions of interest.
+
+```{r}
+git_checkout(git_branch, git_repo_path)
+project_git <- parse_gitlog(perceval_path, git_repo_path)
+project_git <- project_git %>%
+  filter_by_file_extension(file_extensions, "file_pathname") %>%
+  filter_by_filepath_substring(substring_filepath, "file_pathname")
+nrow(project_git)
+```
+
+## Match Git Names to Reply Names
+
+Git names look like `Name <email>`, and reply names look like `Name email`. The same person would show up as two different authors, so the git names are replaced with the reply names, matched by email. Commits from an author who never replied are dropped, since they are not in the communication network.
+
+```{r}
+git_email <- sub(".*<(.*)>.*", "\\1", project_git$author_name_email)
+reply_email <- ifelse(grepl("@", project_github_replies$reply_from),
+                      sub(".*\\s(\\S+@\\S+)$", "\\1", project_github_replies$reply_from), NA)
+email_to_name <- unique(data.table(email = reply_email,
+                                   name = project_github_replies$reply_from)[!is.na(email)])
+email_to_name <- email_to_name[!duplicated(email)]
+
+project_git$author_name_email <- email_to_name$name[match(git_email, email_to_name$email)]
+project_git <- project_git[!is.na(author_name_email)]
+nrow(project_git)
+```
+
+## Build the Author-Author Collaboration Network
+
+Transform the git log into a bipartite author-file network, then project it onto the authors. An edge between two authors indicates they changed the same file.
+
+```{r}
+git_network <- transform_gitlog_to_bipartite_network(project_git, mode = "author-file")
+code_network <- bipartite_graph_projection(git_network, mode = TRUE,
+                                           weight_scheme_function = weight_scheme_sum_edges)
+head(code_network[["nodes"]]) %>%
+  gt(auto_align = FALSE)
+head(code_network[["edgelist"]]) %>%
+  gt(auto_align = FALSE)
+```
+
+# Missing Links by Sentiment
+
+## Build One Communication Network per Sentiment
+
+Every author is kept as a node in all networks, so a pair with no reply of the chosen kind counts as a missing link.
+
+```{r}
+all_replies_network <- bipartite_graph_projection(
+  transform_reply_to_bipartite_network(project_github_replies),
+  mode = TRUE, weight_scheme_function = weight_scheme_sum_edges)
+
+build_mail_network <- function(replies){
+  reply_network <- transform_reply_to_bipartite_network(replies)
+  network <- bipartite_graph_projection(reply_network, mode = TRUE,
+                                        weight_scheme_function = weight_scheme_sum_edges)
+  list(nodes = all_replies_network[["nodes"]], edgelist = network[["edgelist"]])
+}
+
+replies_by_sentiment <- list(
+  "All replies" = project_github_replies,
+  "Labeled replies" = project_github_replies[!is.na(sentiment)],
+  "Positive only" = project_github_replies[sentiment == "positive"],
+  "Negative only" = project_github_replies[sentiment == "negative"],
+  "Neutral and positive" = project_github_replies[sentiment %in% c("neutral", "positive")]
+)
+```
+
+## Count the Missing Links
+
+```{r}
+sentiment_missing_links <- rbindlist(lapply(names(replies_by_sentiment), function(name){
+  network <- build_mail_network(replies_by_sentiment[[name]])
+  pairs <- smell_missing_links(mail.graph = network, code.graph = code_network,
+                               precomputed.silo = NULL)
+  # A pair can be listed twice, for example if a developer has more than one git email
+  pairs <- unique(lapply(pairs, sort))
+  data.table(communication = name,
+             replies = nrow(replies_by_sentiment[[name]]),
+             missing_links = length(pairs))
+}))
+sentiment_missing_links %>%
+  gt(auto_align = FALSE)
+```
+
+Out of the pairs of authors who changed the same files, some never replied in the same thread, and more never exchanged a positive reply. Removing the negative replies barely changes the count, which means almost no pair communicates only in a negative way. Radio silence is not shown here. It flags every one-person cluster, so it gives the same result for any sentiment.
