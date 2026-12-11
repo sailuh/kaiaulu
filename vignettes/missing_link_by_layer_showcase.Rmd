@@ -37,6 +37,7 @@ The pipeline proceeds as follows:
 3. Parse the git log and transform it into an author-author collaboration network
 4. Count missing links on the whole network with `smell_missing_links`
 5. Count missing links on each layer of the hierarchy with `smell_missing_links_by_layer`
+6. Plot the communication network for each choice of replies (all, positive only, negative only), colored by how deep each author sits in the hierarchy
 
 # Project Configuration
 
@@ -59,6 +60,9 @@ github_pr_comments_path    <- get_github_pr_comments_path(conf, "project_key_1")
 # Filters
 file_extensions            <- get_file_extensions(conf)
 substring_filepath         <- get_substring_filepath(conf)
+
+# Sentiment
+sentiment_labeled_path     <- conf[["sentiment"]][["labeled_comments"]]
 
 # DV8 parameters
 project_path <- get_dv8_folder_path(conf)
@@ -108,23 +112,29 @@ head(mail_network[["edgelist"]]) %>%
 Missing links are counted per layer, so we first need the hierarchy layers. The communication network is exported as a DSM, clustered by DR Space, and the clusters are parsed into a table with one row per author, with its module and layer. This is the same step as in the radio silence notebook.
 
 ```{r}
-dir.create(path.expand(project_path), showWarnings = FALSE, recursive = TRUE)
+# DV8 is not available on every machine, so a cluster table made earlier can be used instead
+dv8_cluster_table_path <- conf[["sentiment"]][["dv8_cluster_table"]]
+if(!is.null(dv8_cluster_table_path) && file.exists(dv8_cluster_table_path)){
+  cluster_table <- fread(dv8_cluster_table_path)
+} else {
+  dir.create(path.expand(project_path), showWarnings = FALSE, recursive = TRUE)
 
-adsmj_path <- file.path(project_path, paste0(project_name, "-author-hdsm.json"))
-graph_to_dsmj(mail_network, dsmj_path = adsmj_path,
-              dsmj_name = paste0(project_name, "-author-hdsm"))
+  adsmj_path <- file.path(project_path, paste0(project_name, "-author-hdsm.json"))
+  graph_to_dsmj(mail_network, dsmj_path = adsmj_path,
+                dsmj_name = paste0(project_name, "-author-hdsm"))
 
-adsmb_path <- file.path(project_path, paste0(project_name, "-author-hdsm.dv8-dsm"))
-dv8_dsmj_to_dsmb(dv8_path = dv8_path, dsmj_path = adsmj_path, dsmb_path = adsmb_path)
+  adsmb_path <- file.path(project_path, paste0(project_name, "-author-hdsm.dv8-dsm"))
+  dv8_dsmj_to_dsmb(dv8_path = dv8_path, dsmj_path = adsmj_path, dsmb_path = adsmb_path)
 
-clsx_path <- file.path(project_path, paste0(project_name, "-author-clsx.dv8-clsx"))
-dv8_mdsmb_to_hierclsxb(dv8_path = dv8_path, mdsmb_path = adsmb_path,
-                        hierclsxb_path = clsx_path, recursive = TRUE)
+  clsx_path <- file.path(project_path, paste0(project_name, "-author-clsx.dv8-clsx"))
+  dv8_mdsmb_to_hierclsxb(dv8_path = dv8_path, mdsmb_path = adsmb_path,
+                          hierclsxb_path = clsx_path, recursive = TRUE)
 
-clsxj_path <- file.path(project_path, paste0(project_name, "-author-clsx.json"))
-dv8_clsxb_to_clsxj(dv8_path = dv8_path, clsxb_path = clsx_path, clsxj_path = clsxj_path)
+  clsxj_path <- file.path(project_path, paste0(project_name, "-author-clsx.json"))
+  dv8_clsxb_to_clsxj(dv8_path = dv8_path, clsxb_path = clsx_path, clsxj_path = clsxj_path)
 
-cluster_table <- parse_dv8_clusters(clsxj_path)
+  cluster_table <- parse_dv8_clusters(clsxj_path)
+}
 cluster_table[, .N, by = .(layer, module)][order(layer, module)] %>%
   gt(auto_align = FALSE)
 ```
@@ -233,3 +243,90 @@ if (nrow(unique_pairs) > 0) {
   ) |> visIgraph(randomSeed = seed)
 }
 ```
+
+# Sentiment Networks by Layer
+
+The same communication network can be plotted for each choice of replies that count as communication, using the sentiment label of each reply. The color of each author shows how deep the author sits in the hierarchy, so the plots show the layers and the sentiment together.
+
+## Attach the Sentiment
+
+Each reply gets the label of the classifier, matched by reply id. Replies that were not labeled, such as issue and pull request descriptions, have no sentiment. The labels can be words or the numbers 0 (neutral), 1 (positive) and 2 (negative).
+
+```{r}
+labels <- fread(sentiment_labeled_path, colClasses = "character")
+labels$polarity <- tolower(trimws(labels$polarity))
+polarity_to_sentiment <- c("0" = "neutral", "1" = "positive", "2" = "negative",
+                           "neutral" = "neutral", "positive" = "positive", "negative" = "negative")
+stopifnot(all(labels$polarity %in% names(polarity_to_sentiment)))
+project_github_replies$sentiment <- polarity_to_sentiment[
+  labels$polarity[match(project_github_replies$reply_id, labels$reply_id)]]
+table(project_github_replies$sentiment, useNA = "ifany")
+```
+
+## Depth in the Hierarchy
+
+An author appears once for each layer it belongs to, so the number of rows of an author is how deep the author sits in the hierarchy. An author in the top layer only has depth 1.
+
+```{r}
+author_depth <- cluster_table[, .(depth = .N), by = file_path]
+table(author_depth$depth)
+```
+
+## Plot the Networks
+
+Every author is kept as a node in all networks, so a person with no reply of the chosen kind shows up as a dot without edges. The positions are computed once, from the network of all replies, and reused in every plot, so the plots can be compared. The names are shortened to remove the e-mails.
+
+```{r}
+nodes <- data.table(id = mail_network[["nodes"]]$name)
+nodes$label <- sub("\\s\\S+@\\S+$", "", nodes$id)
+nodes$depth <- author_depth$depth[match(nodes$id, author_depth$file_path)]
+nodes$depth[is.na(nodes$depth)] <- 0L
+
+depth_levels <- sort(unique(nodes$depth))
+depth_colors <- setNames(grDevices::hcl.colors(length(depth_levels), "YlOrRd", rev = TRUE),
+                         depth_levels)
+nodes$group <- paste0(nodes$depth, " layers")
+nodes$color <- depth_colors[as.character(nodes$depth)]
+nodes$title <- paste0(nodes$label, "<br>layers: ", nodes$depth)
+
+layout_graph <- igraph::graph_from_data_frame(
+  d = mail_network[["edgelist"]][, c("from", "to")], directed = FALSE,
+  vertices = data.frame(name = nodes$id))
+set.seed(seed)
+coords <- igraph::layout_with_fr(layout_graph)
+nodes$x <- coords[, 1] * 60
+nodes$y <- coords[, 2] * 60
+
+plot_network <- function(replies, title){
+  reply_network <- transform_reply_to_bipartite_network(replies)
+  edges <- bipartite_graph_projection(reply_network, mode = TRUE,
+                                      weight_scheme_function = weight_scheme_sum_edges)[["edgelist"]]
+  vis_edges <- data.frame(from = edges$from, to = edges$to,
+                          value = edges$weight, color = "#88888899")
+  visNetwork(nodes, vis_edges, main = title, width = "100%", height = "600px") %>%
+    visNodes(size = 14, font = list(size = 12)) %>%
+    visEdges(smooth = FALSE) %>%
+    visPhysics(enabled = FALSE) %>%
+    visInteraction(dragNodes = TRUE, hover = TRUE)
+}
+```
+
+### All replies
+
+```{r}
+plot_network(project_github_replies, "All replies")
+```
+
+### Positive replies only
+
+```{r}
+plot_network(project_github_replies[sentiment == "positive"], "Positive replies only")
+```
+
+### Negative replies only
+
+```{r}
+plot_network(project_github_replies[sentiment == "negative"], "Negative replies only")
+```
+
+The darker an author, the more layers it belongs to in the hierarchy. Compare the plots to see which pairs stay connected when only the positive or only the negative replies count as communication.
