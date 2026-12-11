@@ -222,8 +222,8 @@ analysis:
     start_commit: 224a729f44f554af311ca52cf01b105ded87499b
     end_commit: 74cd4d4835a02e01e310476c6776192ad0d97173
     # Use datetime only if no gitlog is used in the analysis.
-    #start_datetime: 2013-05-01 00:00:00
-    #end_datetime: 2013-11-01 00:00:00
+    start_datetime: 2020-04-18 07:42:11
+    end_datetime: 2026-10-14 07:42:11
     size_days: 30
 #  enumeration:
      # If using gitlog, specify the commits

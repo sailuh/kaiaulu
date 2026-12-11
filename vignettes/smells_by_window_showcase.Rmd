@@ -173,7 +173,7 @@ nrow(project_git)
 
 # Smells per Window
 
-The windows start at the first labeled reply. The start of a window is included and the end is excluded. The last incomplete window is discarded, so the metrics are never computed on a shorter window.
+The windows start at the start of the analysis period in the project configuration (`start_datetime`), or at the first labeled reply if the configuration has none. The start of a window is included and the end is excluded. The last incomplete window is discarded, so the metrics are never computed on a shorter window.
 
 ```{r}
 project_graph <- function(graph){
@@ -181,8 +181,14 @@ project_graph <- function(graph){
                              weight_scheme_function = weight_scheme_sum_edges)
 }
 
-start <- min(project_github_replies[!is.na(sentiment)]$reply_datetime, na.rm = TRUE)
-end   <- max(project_github_replies$reply_datetime, na.rm = TRUE)
+# The analysis period comes from the project configuration. If it has no datetime
+# window, the period goes from the first labeled reply to the last reply.
+window_start <- conf[["analysis"]][["window"]][["start_datetime"]]
+window_end   <- conf[["analysis"]][["window"]][["end_datetime"]]
+start <- if(!is.null(window_start)) as.POSIXct(as.character(window_start), tz = "UTC") else
+  min(project_github_replies[!is.na(sentiment)]$reply_datetime, na.rm = TRUE)
+end   <- if(!is.null(window_end)) as.POSIXct(as.character(window_end), tz = "UTC") else
+  max(project_github_replies$reply_datetime, na.rm = TRUE)
 num_windows <- floor(as.numeric(difftime(end, start, units = "days")) / window_size)
 window_boundaries <- start + as.difftime(window_size * 0:num_windows, units = "days")
 datetime_format <- "%Y-%m-%dT%H:%M:%SZ"
