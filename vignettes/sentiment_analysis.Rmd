@@ -52,7 +52,8 @@ token_replacements <- get_replace_token_regex_with(conf)
 
 # Sentiment Classifier Params
 training_dataset_filepath <- get_sentiment_training_dataset_filepath(conf)
-model_save_path <- get_trained_model_path(conf)     
+model_name <- get_sentiment_model_name(conf)
+model_save_path <- get_trained_model_path(conf)
 prediction_save_path <- get_prediction_dataset_filepath(conf) 
 ```
 
@@ -214,11 +215,11 @@ dir.create(dirname(prediction_save_path), recursive = TRUE, showWarnings = FALSE
 dir.create(dirname(training_dataset_filepath), recursive = TRUE, showWarnings = FALSE)
 ```
 
-We will now train the sentiment model. The train function expects a data.table with `text` (the comment body) and `polarity` (`negative`, `neutral` or `positive`) columns. Integer labels (`0` = neutral, `1` = positive, `2` = negative) are still accepted, but the words are preferred.
+We will now train the sentiment model. The train function expects a data.table with `text` (the comment body) and `polarity` (`negative`, `neutral` or `positive`) columns.
 
-Users must specify a model to train such as "bert-base-cased". Other text models, but not all, are available for use on the huggingface website [Here](https://huggingface.co/docs/transformers/en/model_doc/bert). To determine if a text model may work, it must be compatible with AutoTokenizer and AutoForSequenceClassification classes (e.g, For `bert-base-cased` model, BertTokenizer and BertForSequenceClassification must appear in the text models documentation) Note, a text model that is not compatible with these classes will not work, and not all text models that are compatible with it can be used. (More research is necessary)
+Users must specify a model to train, such as `bert-base-cased`, by setting `model_name` in the project configuration file (here, `conf/kaiaulu.yml`). The same model name is used for training and prediction, and the file the model is saved to is named after it, so training a different model does not overwrite a previous one. To go back to a model you already trained, change `model_name` and skip the training step. Other text models, but not all, are available for use on the huggingface website [Here](https://huggingface.co/docs/transformers/en/model_doc/bert). To determine if a text model may work, it must be compatible with AutoTokenizer and AutoForSequenceClassification classes (e.g, For `bert-base-cased` model, BertTokenizer and BertForSequenceClassification must appear in the text models documentation) Note, a text model that is not compatible with these classes will not work, and not all text models that are compatible with it can be used. (More research is necessary)
 
-The train function fine-tunes the model on the labeled dataset. The script splits the data into train, validation and test sets. After each epoch, the model is scored on the validation set, and the version with the highest F1 on the validation data is saved to the `model_save_path` folder and the file is named the model you specified (e.g., bert-base-cased)
+The train function fine-tunes the model on the labeled dataset. The script splits the data into train, validation and test sets. After each epoch, the model is scored on the validation set, and the version with the highest F1 on the validation data is saved to `model_save_path`, a file named after the training dataset and the model you specified (e.g., `github-novielli-bert-base-cased`).
 
 Training data comes from [sailuh/sentiment_github_dataset](https://github.com/sailuh/sentiment_github_dataset), a labeled GitHub dataset of developer comments. The repository provides several CSV options depending on your goal. Change the `fread()` URL below to select the setup you want:
 
@@ -236,7 +237,7 @@ training <- pysenti_train_model(
   pysenti_path           = pysenti_train_path,
   train_data_path        = training_dataset_filepath,
   model_save_path        = model_save_path,
-  model_name            = "bert-base-cased"
+  model_name             = model_name
 )
 ```
 
@@ -248,7 +249,7 @@ Model evaluation (test-set metrics, per-class scores, training history and confu
 
 Since we've previously renamed one of our columns to `text`, the predict function can now be used. 
 
-Once a model is trained, it can be applied to any filtered reply data.tables that has the `text` column to generate sentiment predictions. The generated prediction reply data.table is then saved to our `prediction_save_path` folder.
+Once a model is trained, it can be applied to any filtered reply data.tables that has the `text` column to generate sentiment predictions. The generated prediction reply data.table is then saved to `prediction_save_path`, a file which is also named after the training dataset and model.
 
 We use the `github_replies` table built earlier in this notebook. We rename `reply_body` to `text`, which is the only column the predict function needs.
 
@@ -267,7 +268,7 @@ pred_dt <- pysenti_predict(
   pysenti_path           = pysenti_predict_path,
   reply_dt               = reply_dt[1:20],
   model_save_path        = model_save_path,
-  model_name             = "bert-base-cased",
+  model_name             = model_name,
   prediction_save_path   = prediction_save_path
 )
 
@@ -290,22 +291,6 @@ lag <- 90
 aggregate_func <- mean
 ```
 
-```{r}
-scored_dt <- data.table::copy(pred_dt)
-
-# Predictions may be labels ("positive"/"neutral"/"negative") or integers (1/0/2)
-if (is.numeric(scored_dt$polarity)) {
-  scored_dt[, polarity_label := fcase(
-    polarity == 1L, "positive",
-    polarity == 0L, "neutral",
-    polarity == 2L, "negative",
-    default = NA_character_
-  )]
-} else {
-  scored_dt[, polarity_label := polarity]
-}
-```
-
 ```{r eval = FALSE}
 scored_dt <- fread("~/Downloads/kaiaulu_predictions.csv")
 scored_dt <- scored_dt[,.(created_at,comment_user_login,polarity)]
@@ -320,9 +305,9 @@ engagement_sentiment_dt <- engagement_sentiment(
 
 ```{r}
 engagement_sentiment_dt <- engagement_sentiment(
-  datetimetz      = scored_dt$reply_datetimetz,
-  user_name_email = scored_dt$reply_from,
-  polarity        = scored_dt$polarity_label,
+  datetimetz      = pred_dt$reply_datetimetz,
+  user_name_email = pred_dt$reply_from,
+  polarity        = pred_dt$polarity,
   lag             = lag,
   aggregate_func  = aggregate_func
 )

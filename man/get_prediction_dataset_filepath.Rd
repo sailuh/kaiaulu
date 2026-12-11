@@ -10,9 +10,11 @@ get_prediction_dataset_filepath(config_file)
 \item{config_file}{A parsed configuration file obtained from \code{\link{parse_config}}.}
 }
 \value{
-The folder path for sentiment predictions as a string.
+The filepath for sentiment predictions as a string.
 }
 \description{
-This function retrieves the filepath where the prediction will be stored
-for the sentiment classifier.
+This function returns the filepath where the prediction will be stored
+for the sentiment classifier. The path is derived from the `prediction_folder_path`,
+`train_dataset_filepath` and `model_name` specified in the configuration file, so
+predictions of each model are stored separately.
 }

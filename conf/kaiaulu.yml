@@ -160,9 +160,13 @@ filter:
 tool:
   sentiment:
     train_dataset_filepath: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/train_dataset/github_novielli.csv
-    trained_model_filepath: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/model/github-novielli-bert-base-cased
-    #model: /Users/cvp/Downloads/model
-    prediction_dataset_filepath: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/prediction/kaiaulu_comment_sentiments.csv
+    # Any Hugging Face model compatible with AutoTokenizer and AutoForSequenceClassification,
+    # e.g. bert-base-cased, roberta-base, xlnet-base-cased, albert-base-v2
+    model_name: bert-base-cased
+    # The trained model and prediction names are derived from the training dataset and
+    # model_name, so each model is saved separately inside these folders.
+    trained_model_folder_path: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/model/
+    prediction_folder_path: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/prediction/
   # Depends allow to parse file-file static dependencies.
   depends:
     # accepts one language at a time: cpp, java, ruby, python, pom

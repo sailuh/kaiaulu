@@ -25,9 +25,9 @@ pysenti_predict(
 
 \item{model_save_path}{Path to the trained model folder.}
 
-\item{model_name}{Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased", etc.}
+\item{prediction_save_path}{Filepath of the .csv where the predictions will be written.}
 
-\item{prediction_path}{Directory where the prediction CSV will be written.}
+\item{model_name}{Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased"`, etc.}
 }
 \value{
 A data.table containing predicted sentiment labels.

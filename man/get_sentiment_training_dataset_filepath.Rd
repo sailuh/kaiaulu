@@ -13,5 +13,7 @@ get_sentiment_training_dataset_filepath(config_file)
 The folder path for sentiment predictions as a string.
 }
 \description{
-
+The training dataset must be provided by the user or use one of sailuh
+sentiment datasets. See sailuh/github_sentiment_dataset, and \code{\link{pysenti_train_model}}
+for how to train models using it.
 }

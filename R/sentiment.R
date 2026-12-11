@@ -9,16 +9,15 @@
 #' @description
 #' Trains a transformer-based sentiment model (e.g., BERT, XLNet, RoBERTa,
 #' ALBERT) by passing a labeled reply data.table to the external PySenti
-#' Python script. The script splits the data into train/validation/test sets,
-#' trains the model, evaluates it on the test set, and writes the metrics to a
-#' JSON file, which this function reads back.
+#' Python script. The script trains the model, evaluates it on the test set, 
+#' and writes the metrics to a JSON file, which this function reads back.
 #'
 #' @param conda_path Path to conda if pysenti is setup in a conda env (optional)
 #' @param pysenti_conda_env_name pysenti conda env name if pysenti is setup in a conda env (required only if conda path specified)
 #' @param pysenti_path Path to the PySenti training Python script.
 #' @param train_data_path Path to the model train .csv with at least `text` and `polarity` columns.
 #' @param model_save_path Path where the trained model will be stored.
-#' @param model_name Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased", etc.
+#' @param model_name Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased"`, etc.
 #' @param metrics_save_path Path of the JSON metrics file written by PySenti. Defaults to
 #' `model_save_path` without its extension, followed by `_metrics.json`.
 #' @return A list with `log`, a character vector of the Python process stdout/stderr, and
@@ -73,8 +72,8 @@ pysenti_train_model <- function(conda_path = "",
 #' @param pysenti_path Path to the PySenti prediction Python script.
 #' @param reply_dt A data.table containing a `text` column.
 #' @param model_save_path Path to the trained model folder.
-#' @param prediction_path Directory where the prediction CSV will be written.
-#' @param model_name Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased", etc.
+#' @param prediction_save_path Filepath of the .csv where the predictions will be written.
+#' @param model_name Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased"`, etc.
 #' @return A data.table containing predicted sentiment labels.
 #' @export
 pysenti_predict <- function(conda_path = "",

@@ -25,7 +25,7 @@ pysenti_train_model(
 
 \item{model_save_path}{Path where the trained model will be stored.}
 
-\item{model_name}{Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased", etc.}
+\item{model_name}{Model architecture name; `"bert-base-cased"`, `"xlnet-base-cased"`, etc.}
 
 \item{metrics_save_path}{Path of the JSON metrics file written by PySenti. Defaults to
 `model_save_path` without its extension, followed by `_metrics.json`.}
@@ -37,7 +37,6 @@ A list with `log`, a character vector of the Python process stdout/stderr, and
 \description{
 Trains a transformer-based sentiment model (e.g., BERT, XLNet, RoBERTa,
 ALBERT) by passing a labeled reply data.table to the external PySenti
-Python script. The script splits the data into train/validation/test sets,
-trains the model, evaluates it on the test set, and writes the metrics to a
-JSON file, which this function reads back.
+Python script. The script trains the model, evaluates it on the test set, 
+and writes the metrics to a JSON file, which this function reads back.
 }

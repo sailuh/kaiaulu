@@ -10,8 +10,10 @@ get_trained_model_path(config_file)
 \item{config_file}{A parsed configuration file obtained from \code{\link{parse_config}}.}
 }
 \value{
-The folder path for sentiment models as a string.
+The filepath of the trained sentiment model as a string.
 }
 \description{
-
+The path is derived from the `trained_model_folder_path`,
+`train_dataset_filepath` and `model_name` specified in the configuration file, so
+each model is stored separately. See \code{\link{pysenti_train_model}}.
 }
