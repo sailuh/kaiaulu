@@ -125,12 +125,24 @@ filter:
     - R
   remove_filepaths_containing:
     - test
+  replies:
+    # Remove replies whose author contains any of these substrings (e.g. bot accounts)
+    filter_by_reply_author_substring:
+       - "no-reply@apache.org"
+       - "jenkins@builds.apache.org"
+       - "bot"
+       - "Hudson"
+       - "codecov-commenter"
 
 
 # Third Party Tools Configuration #
 #
 # See Kaiaulu's README.md for details on how to setup these tools.
 tool:
+  sentiment:
+    prediction_dataset_filepath: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/prediction/kaiaulu_comment_sentiments.csv
+    # Per-window sentiment shares saved by rolling_window_metrics_showcase.Rmd, handed to Pykumu
+    share_filepath: ../../rawdata/kaiaulu/pykumu/kaiaulu_sentiment_share.csv
   # Depends allow to parse file-file static dependencies.
   depends:
     # accepts one language at a time: cpp, java, ruby, python, pom
@@ -218,11 +230,13 @@ analysis:
   # You can specify the intervals in 2 ways: window, or enumeration
   window:
     # If using gitlog, use start_commit and end_commit. Timestamp is inferred from gitlog
-    start_commit: 224a729f44f554af311ca52cf01b105ded87499b
-    end_commit: 74cd4d4835a02e01e310476c6776192ad0d97173
+    #start_commit: 7e7afbad38fb927063ca3f2d271a9adbaeee925b
+    #end_commit: 5bbdbb2834df02971e604cb20207f2d25e3acc56
     # Use datetime only if no gitlog is used in the analysis.
-    #start_datetime: 2013-05-01 00:00:00
-    #end_datetime: 2013-11-01 00:00:00
+    # Here the period starts at the first issue or pull request comment and spans
+    # the whole comment history, so it is set by datetime (UTC).
+    start_datetime: 2020-04-18 07:42:11
+    end_datetime: 2026-10-14 07:42:11
     size_days: 30
 #  enumeration:
      # If using gitlog, specify the commits

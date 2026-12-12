@@ -50,6 +50,57 @@ get_date_from_commit_hash <- function(git_log,p_commit_hash){
   return(git_log[commit_hash == p_commit_hash]$author_datetimetz[1])
 }
 
+#' Create Analysis Time Windows
+#'
+#' @description Splits the analysis period into consecutive, non-overlapping windows
+#' of `size_days` days. The period and window size are specified under `analysis: window:`
+#' in the project configuration file (see \code{\link{get_window_size}}), so every metric
+#' computed with these windows can be joined on `start_datetime` and `end_datetime`.
+#' This is the same windowing used in `social_smell_showcase.Rmd`.
+#'
+#' A window includes its `start_datetime` and excludes its `end_datetime`. If the
+#' analysis period is not a multiple of `size_days`, the last incomplete window is
+#' discarded, so no metric is calculated over a smaller interval.
+#' @param start_datetime a POSIXct with the start of the analysis period. When the
+#' configuration file specifies `start_commit`, use \code{\link{get_date_from_commit_hash}}.
+#' @param end_datetime a POSIXct with the end of the analysis period. When the
+#' configuration file specifies `end_commit`, use \code{\link{get_date_from_commit_hash}}.
+#' @param size_days the number of days of each window (see \code{\link{get_window_size}})
+#' @return a data table with one row per window and the columns start_datetime | end_datetime, in UTC
+#' @export
+#' @seealso \code{\link{get_window_size}}, \code{\link{get_window_start_commit}},
+#' \code{\link{get_window_end_commit}}
+create_time_windows <- function(start_datetime, end_datetime, size_days){
+  if (!inherits(start_datetime, "POSIXct") || !inherits(end_datetime, "POSIXct")) {
+    stop("start_datetime and end_datetime must be POSIXct.")
+  }
+  if (length(start_datetime) != 1 || length(end_datetime) != 1 ||
+      is.na(start_datetime) || is.na(end_datetime)) {
+    stop("start_datetime and end_datetime must each be a single datetime.")
+  }
+  if (!is.numeric(size_days) || length(size_days) != 1 || is.na(size_days) || size_days <= 0) {
+    stop("size_days must be a single positive number of days.")
+  }
+  if (start_datetime >= end_datetime) {
+    stop("start_datetime must be before end_datetime.")
+  }
+  # Show every window in UTC (this does not change the instant in time)
+  attr(start_datetime, "tzone") <- "UTC"
+  attr(end_datetime, "tzone") <- "UTC"
+
+  boundaries <- seq.POSIXt(from = start_datetime, to = end_datetime,
+                           by = stringi::stri_c(size_days, " day"))
+  n_boundaries <- length(boundaries)
+  if (n_boundaries < 2) {
+    warning("The analysis period is shorter than one window of ", size_days,
+            " days, so no window was created.")
+    return(data.table::data.table(start_datetime = start_datetime[0],
+                                  end_datetime = end_datetime[0]))
+  }
+  time_windows <- data.table::data.table(start_datetime = boundaries[-n_boundaries],
+                                         end_datetime = boundaries[-1])
+  return(time_windows)
+}
 #' @importFrom magrittr %>%
 #' @importFrom data.table data.table
 #' @importFrom data.table is.data.table

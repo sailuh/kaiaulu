@@ -23,9 +23,10 @@ all filepaths which contain the word 'test' anywhere in it)
 \seealso{
 \code{\link{parse_gitlog}} and \code{\link{parse_dependencies}} to create dt_file
 
-Other filters: 
-\code{\link{filter_by_commit_interval}()},
-\code{\link{filter_by_commit_size}()},
-\code{\link{filter_by_file_extension}()}
+Other filters:
+\code{\link[=filter_by_commit_interval]{filter_by_commit_interval()}},
+\code{\link[=filter_by_commit_size]{filter_by_commit_size()}},
+\code{\link[=filter_by_file_extension]{filter_by_file_extension()}},
+\code{\link[=filter_by_reply_author_substring]{filter_by_reply_author_substring()}}
 }
 \concept{filters}

@@ -941,6 +941,24 @@ get_filter_commit_size <- function(config_file) {
   return(filter_commit_size)
 }
 
+#' Returns the author substrings used for filtering reply tables.
+#'
+#' @description This function returns the list of author substrings used to filter replies
+#' in the configuration file. The input `config_file` must be a parsed YAML configuration
+#' file obtained from \code{\link{parse_config}}. The function will warn the user if
+#' the attribute does not exist in the configuration file.
+#'
+#' @param config_file The parsed configuration file.
+#' @return A character vector of author substrings.
+#' @export
+get_filter_by_reply_author_substring <- function(config_file) {
+  author_substrings <- config_file[["filter"]][["replies"]][["filter_by_reply_author_substring"]]
+  if (is.null(author_substrings)) {
+    warning("Attribute'filter_by_reply_author_substring' does not exist in the configuration file.")
+  }
+  return(author_substrings)
+}
+
 ##### Third Party Tools #####
 
 #' Returns the specified tool project from a parsed tool configuration file.
@@ -965,6 +983,48 @@ get_tool_project <- function(tool_name, config_file) {
   }
 
   return(tool_path)
+}
+
+#' Returns sentiment classifier prediction dataset filepath
+#'
+#' @description This function retrieves the filepath where the prediction will be stored
+#' for the sentiment classifier.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The folder path for sentiment predictions as a string.
+#' @export
+get_prediction_dataset_filepath <- function(config_file) {
+
+  prediction_dataset_filepath <- config_file[["tool"]][["sentiment"]][["prediction_dataset_filepath"]]
+
+  if (is.null(prediction_dataset_filepath)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(prediction_dataset_filepath)
+}
+
+#' Returns the sentiment share output filepath
+#'
+#' @description This function returns the filepath where the rolling window
+#' metrics notebook saves the per-window sentiment share table
+#' (\code{\link{engagement_sentiment_share}}), as specified in the input
+#' parameter `config_file`. The input, `config_file` must be a parsed
+#' configuration file. The function will inform the user if the filepath
+#' exists in the parsed configuration file, `config_file`.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The filepath of the sentiment share CSV as a string.
+#' @export
+get_sentiment_share_filepath <- function(config_file) {
+
+  sentiment_share_filepath <- config_file[["tool"]][["sentiment"]][["share_filepath"]]
+
+  if (is.null(sentiment_share_filepath)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(sentiment_share_filepath)
 }
 
 #' Returns the depends code language for analysis.
@@ -1302,6 +1362,52 @@ get_window_end_commit <- function(config_file) {
   }
 
   return(end_commit)
+}
+
+#' Returns the starting datetime for a window for analysis.
+#'
+#' @description This function returns the starting datetime for a window of
+#' time for analysis, that is specified in the input parameter `config_file`.
+#' The input, `config_file` must be a parsed configuration file. The function
+#' will inform the user if the start datetime exists in the parsed
+#' configuration file, `config_file`.
+#'
+#' @param config_file The parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The start datetime for a window for analysis, as written in the
+#' configuration file (e.g. "2020-04-18 07:42:11").
+#' @export
+get_window_start_datetime <- function(config_file) {
+
+  start_datetime <- config_file[["analysis"]][["window"]][["start_datetime"]]
+
+  if (is.null(start_datetime)) {
+    warning("Attribute does not exist in the configuration file.")
+  }
+
+  return(start_datetime)
+}
+
+#' Returns the ending datetime for a window for analysis.
+#'
+#' @description This function returns the ending datetime for a window of
+#' time for analysis, that is specified in the input parameter `config_file`.
+#' The input, `config_file` must be a parsed configuration file. The function
+#' will inform the user if the end datetime exists in the parsed
+#' configuration file, `config_file`.
+#'
+#' @param config_file The parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The end datetime for a window for analysis, as written in the
+#' configuration file (e.g. "2026-10-14 07:42:11").
+#' @export
+get_window_end_datetime <- function(config_file) {
+
+  end_datetime <- config_file[["analysis"]][["window"]][["end_datetime"]]
+
+  if (is.null(end_datetime)) {
+    warning("Attribute does not exist in the configuration file.")
+  }
+
+  return(end_datetime)
 }
 
 #' Returns the size of a window for analysis.

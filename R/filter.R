@@ -91,3 +91,36 @@ filter_by_commit_size <- function(project_git,commit_size = 30){
   project_git <- project_git[is_less_than_threshold_files]
   return(project_git)
 }
+
+#' Filter Replies by Author Substring
+#'
+#' Removes rows where the author or recipient address contains certain substrings.
+#' Accepts one or more substrings for filtering.
+#'
+#' @param reply_dt A data.table from \code{\link{parse_jira_replies}}, \code{\link{parse_github_replies}}, or \code{\link{parse_mbox}}.
+#' @param substrings A character vector of substrings to filter (e.g., c("bot", "jenkins")).
+#' @param file_column_name Character vector of columns to apply the filter to (default: c("reply_from", "reply_to")).
+#' @param case_insensitive Logical. Must explicitly pass TRUE or FALSE.
+#' @return A filtered data.table without rows matching any of the substrings.
+#' @export
+#' @family filters
+filter_by_reply_author_substring <- function(reply_dt, substrings, file_column_name = c("reply_from", "reply_to"), case_insensitive) {
+  if (missing(case_insensitive)) stop("You must provide TRUE or FALSE for case_insensitive")
+  
+  missing_cols <- setdiff(file_column_name, colnames(reply_dt))
+  if (length(missing_cols) > 0) {
+    stop(paste("The following columns are missing from reply_dt:", paste(missing_cols, collapse = ", ")))
+  }
+  
+  pattern <- stri_c('(', stri_c(substrings, collapse = "|"), ')')
+
+  filtered_dt <- copy(reply_dt)
+  
+  for (col in file_column_name) {
+    matches <- stri_detect_regex(filtered_dt[[col]], pattern, case_insensitive = case_insensitive)
+    matches[is.na(matches)] <- FALSE
+    filtered_dt <- filtered_dt[!matches]
+  }
+  
+  return(filtered_dt)
+}

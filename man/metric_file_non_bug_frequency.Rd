@@ -18,14 +18,23 @@ a two column data.table of the form file_pathname | non_file_bug_frequency
 The total number of commits of all closed non-bug type issues the file was involved.
 }
 \seealso{
-Other metrics: 
-\code{\link{commit_message_id_coverage}()},
-\code{\link{metric_churn_per_commit_interval}()},
-\code{\link{metric_churn_per_commit_per_file}()},
-\code{\link{metric_churn}()},
-\code{\link{metric_file_bug_churn}()},
-\code{\link{metric_file_bug_frequency}()},
-\code{\link{metric_file_churn}()},
-\code{\link{metric_file_non_bug_churn}()}
+Other metrics:
+\code{\link[=commit_message_id_coverage]{commit_message_id_coverage()}},
+\code{\link[=engagement_code_reviews]{engagement_code_reviews()}},
+\code{\link[=engagement_communication]{engagement_communication()}},
+\code{\link[=engagement_initiating_responding]{engagement_initiating_responding()}},
+\code{\link[=engagement_responses_received]{engagement_responses_received()}},
+\code{\link[=engagement_sentiment]{engagement_sentiment()}},
+\code{\link[=engagement_sentiment_share]{engagement_sentiment_share()}},
+\code{\link[=identify_responses_to_author]{identify_responses_to_author()}},
+\code{\link[=metric_churn]{metric_churn()}},
+\code{\link[=metric_churn_per_commit_interval]{metric_churn_per_commit_interval()}},
+\code{\link[=metric_churn_per_commit_per_file]{metric_churn_per_commit_per_file()}},
+\code{\link[=metric_file_bug_churn]{metric_file_bug_churn()}},
+\code{\link[=metric_file_bug_frequency]{metric_file_bug_frequency()}},
+\code{\link[=metric_file_churn]{metric_file_churn()}},
+\code{\link[=metric_file_non_bug_churn]{metric_file_non_bug_churn()}},
+\code{\link[=productivity_author_churn]{productivity_author_churn()}},
+\code{\link[=productivity_author_commits]{productivity_author_commits()}}
 }
 \concept{metrics}

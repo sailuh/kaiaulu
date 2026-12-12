@@ -27,7 +27,9 @@ Authors@R: c(
     person('Ryan', 'Seng', role = c('ctb')),
     person('Raven', 'Quiddaoen', role= c('ctb')),
     person('Connor', 'Narowetz', role= c('ctb')),
-    person('Gerald', 'Huff', role= c('ctb'))
+    person('Gerald', 'Huff', role= c('ctb')),
+    person('Adam', 'Graham', role= c('ctb')),
+    person('Kwanho', 'Chun', role= c('ctb'))
     )
 Maintainer: Carlos Paradis <cvas@hawaii.edu>
 License: MPL-2.0 | file LICENSE
@@ -52,8 +54,9 @@ Imports:
     XML (>= 3.99-0.7),
     RColorBrewer (>= 1.1-2),
     cli (>= 2.0.2),
-    docopt (>= 0.7.1)
+    docopt (>= 0.7.1),
+    stats
 VignetteBuilder: knitr
 URL: https://github.com/sailuh/kaiaulu
 BugReports: https://github.com/sailuh/kaiaulu/issues
-RoxygenNote: 7.2.3
+Config/roxygen2/version: 8.0.0
