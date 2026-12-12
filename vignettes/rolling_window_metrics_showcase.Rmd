@@ -68,6 +68,7 @@ analysis:
 tool:
   sentiment:
     prediction_dataset_filepath: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/prediction/kaiaulu_comment_sentiments.csv
+    share_filepath: ../../rawdata/kaiaulu/pykumu/kaiaulu_sentiment_share.csv
 ```
 
 As you can see, the project configuration file is a simple bullet list. This is by design: We want the files to be human readable, so you can share by e-mail, include as appendix, or even attach as supplemental material in a conference. To facilitate formatting and commenting on files, we use .YAML, instead of plain .txt or markdown. 
@@ -76,7 +77,7 @@ What this file tells the R Notebook is where to find the git log on your compute
 
 In the project configuration file we also specify filters. They tell this notebook what to keep after the `.` in a filename (i.e. what it ends with), and what it should **not** keep based on any word within the entire filepath name. For example, in APR unit tests are prefix with the word `_test`. In trying to reproduce related work, we found neglecting file filters led metrics such as `churn` blown out of proportion, for it includes many nonsensical file changes. The `replies` filter lists substrings of author names to remove from the communication data, such as bot accounts, so they are not counted as developers.
 
-The `analysis: window:` section specifies the period of the analysis, from `start_datetime` to `end_datetime` (UTC), and splits it into consecutive, non-overlapping windows of `size_days` days. The period is set by datetime because it covers the whole comment history, which starts before the first commit of interest. The windows follow the same rules as `social_smell_showcase.Rmd`, so other analyses that use the same configuration file get the same windows. The `tool: sentiment:` section points to the sentiment classifier output, which this notebook reads as sentiment labels.
+The `analysis: window:` section specifies the period of the analysis, from `start_datetime` to `end_datetime` (UTC), and splits it into consecutive, non-overlapping windows of `size_days` days. The period is set by datetime because it covers the whole comment history, which starts before the first commit of interest. The windows follow the same rules as `social_smell_showcase.Rmd`, so other analyses that use the same configuration file get the same windows. The `tool: sentiment:` section points to the sentiment classifier output, which this notebook reads as sentiment labels, and to where this notebook saves the per-window sentiment share table for Pykumu.
 
 The file makes all assumptions explicit to you when using the code. Note these assumptions are not universal: They are particular to this project alone. This is why this lives in a project configuration file, instead of the codebase. Kaiaulu git repository `/conf` folder includes a few existing projects with that information. The idea is that we save time on the long run without having to look again on the project website manually.
 
@@ -101,6 +102,7 @@ github_pr_review_path <- get_github_pr_review_path(conf, "project_key_1")
 
 # Sentiment labels from the sentiment classifier
 sentiment_predictions_path <- get_prediction_dataset_filepath(conf)
+sentiment_share_path <- get_sentiment_share_filepath(conf)
 
 # Analysis time windows
 window_start_datetime <- get_window_start_datetime(conf)
@@ -308,10 +310,10 @@ head(engagement_sentiment_share_output)  %>%
   gt(auto_align = FALSE)
 ```
 
-Set `sentiment_share_path` to where the table should be saved as CSV.
+The table is saved as CSV to `tool: sentiment: share_filepath` of the project configuration file. This is the file handed to Pykumu.
 
 ```{r eval = has_sentiment_data}
-sentiment_share_path <- "../../rawdata/kaiaulu/sentiment/kaiaulu_sentiment_share.csv"
+dir.create(dirname(sentiment_share_path), recursive = TRUE, showWarnings = FALSE)
 data.table::fwrite(engagement_sentiment_share_output, sentiment_share_path)
 ```
 

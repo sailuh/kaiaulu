@@ -1004,6 +1004,29 @@ get_prediction_dataset_filepath <- function(config_file) {
   return(prediction_dataset_filepath)
 }
 
+#' Returns the sentiment share output filepath
+#'
+#' @description This function returns the filepath where the rolling window
+#' metrics notebook saves the per-window sentiment share table
+#' (\code{\link{engagement_sentiment_share}}), as specified in the input
+#' parameter `config_file`. The input, `config_file` must be a parsed
+#' configuration file. The function will inform the user if the filepath
+#' exists in the parsed configuration file, `config_file`.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The filepath of the sentiment share CSV as a string.
+#' @export
+get_sentiment_share_filepath <- function(config_file) {
+
+  sentiment_share_filepath <- config_file[["tool"]][["sentiment"]][["share_filepath"]]
+
+  if (is.null(sentiment_share_filepath)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(sentiment_share_filepath)
+}
+
 #' Returns the depends code language for analysis.
 #'
 #' @description This function returns the specified code language that should

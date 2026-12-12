@@ -141,6 +141,8 @@ filter:
 tool:
   sentiment:
     prediction_dataset_filepath: ../../rawdata/kaiaulu/sentiment/sentiment_classifier/prediction/kaiaulu_comment_sentiments.csv
+    # Per-window sentiment shares saved by rolling_window_metrics_showcase.Rmd, handed to Pykumu
+    share_filepath: ../../rawdata/kaiaulu/pykumu/kaiaulu_sentiment_share.csv
   # Depends allow to parse file-file static dependencies.
   depends:
     # accepts one language at a time: cpp, java, ruby, python, pom
