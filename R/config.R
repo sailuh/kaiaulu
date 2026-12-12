@@ -875,6 +875,78 @@ get_cveid_regex <- function(config_file) {
 
 ##### Filter #####
 
+#' Returns the author substrings used for filtering reply tables.
+#'
+#' @description This function returns the list of author substrings used to filter replies
+#' in the configuration file. The input `config_file` must be a parsed YAML configuration
+#' file obtained from \code{\link{parse_config}}. The function will warn the user if
+#' the attribute does not exist in the configuration file.
+#'
+#' @param config_file The parsed configuration file.
+#' @return A character vector of author substrings.
+#' @export
+get_filter_by_reply_author_substring <- function(config_file) {
+  author_substrings <- config_file[["filter"]][["replies"]][["filter_by_reply_author_substring"]]
+  if (is.null(author_substrings)) {
+    warning("Attribute'filter_by_reply_author_substring' does not exist in the configuration file.")
+  }
+  return(author_substrings)
+}
+
+#' Returns the subject substrings used for filtering reply tables.
+#'
+#' @description This function returns the list of subject substrings used to filter replies
+#' in the configuration file. The input `config_file` must be a parsed YAML configuration
+#' file obtained from \code{\link{parse_config}}. The function will warn the user if
+#' the attribute does not exist in the configuration file.
+#'
+#' @param config_file The parsed configuration file.
+#' @return A character vector of subject substrings.
+#' @export
+get_filter_by_reply_subject_substring <- function(config_file) {
+  subject_substrings <- config_file[["filter"]][["replies"]][["filter_by_reply_subject_substring"]]
+  if (is.null(subject_substrings)) {
+    warning("Attribute 'filter_by_reply_subject_substring' does not exist in the configuration file.")
+  }
+  return(subject_substrings)
+}
+
+#' Returns the body substrings used for filtering reply tables.
+#'
+#' @description This function returns the list of body substrings used to filter replies
+#' in the configuration file. The input `config_file` must be a parsed YAML configuration
+#' file obtained from \code{\link{parse_config}}. The function will warn the user if
+#' the attribute does not exist in the configuration file.
+#'
+#' @param config_file The parsed configuration file.
+#' @return A character vector of body substrings.
+#' @export
+get_filter_by_reply_body_substring <- function(config_file) {
+  body_substrings <- config_file[["filter"]][["replies"]][["filter_by_reply_body_substring"]]
+  if (is.null(body_substrings)) {
+    warning("Attribute 'filter_by_reply_body_substring' does not exist in the configuration file.")
+  }
+  return(body_substrings)
+}
+
+#' Returns the token regex replacements for text processing.
+#'
+#' @description This function returns a named list of token regex patterns used to replace
+#' certain patterns in text. The input `config_file` must be a parsed YAML configuration
+#' file obtained from \code{\link{parse_config}}. The function will warn the user if
+#' the attribute does not exist in the configuration file.
+#'
+#' @param config_file The parsed configuration file.
+#' @return A named list of regex patterns for token replacement.
+#' @export
+get_replace_token_regex_with <- function(config_file) {
+  token_replacements <- config_file[["filter"]][["replies"]][["regex_to_replace_key_with"]]
+  if (is.null(token_replacements)) {
+    warning("Attribute 'regex_to_replace_key_with' does not exist in the configuration file.")
+  }
+  return(token_replacements)
+}
+
 #' Returns the list of file extensions used for filtering files to keep.
 #'
 #' @description This function returns the list of file extensions that will be
@@ -965,6 +1037,204 @@ get_tool_project <- function(tool_name, config_file) {
   }
 
   return(tool_path)
+}
+
+#' Returns the path to the PySenti training Python script
+#'
+#' @description This function retrieves the path to the PySenti Python script
+#' from a parsed configuration file. The input `config_file` must be a parsed
+#' configuration file (from \code{\link{parse_config}}). If the attribute does
+#' not exist, a warning is issued.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The file path to the PySenti training script as a string.
+#' @export
+get_pysenti_train_path <- function(config_file) {
+
+  pysenti_path <- config_file[["pysenti_train"]]
+
+  if (is.null(pysenti_path)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(pysenti_path)
+}
+
+#' Returns the path to the PySenti prediction Python script
+#'
+#' @description This function retrieves the path to the PySenti prediction
+#' Python script from a parsed configuration file. If the attribute does not
+#' exist, a warning is issued.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The file path to the PySenti prediction script as a string.
+#' @export
+get_pysenti_predict_path <- function(config_file) {
+
+  pysenti_path <- config_file[["pysenti_predict"]]
+
+  if (is.null(pysenti_path)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(pysenti_path)
+}
+
+#' Returns the path to conda
+#'
+#' @description This function retrieves the path to conda so system calls can be
+#' used from R to tools in other conda environments when necessary.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The file path to the PySenti script as a string.
+#' @export
+get_conda_path <- function(config_file) {
+
+  conda_path <- config_file[["conda"]]
+
+  if (is.null(conda_path)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(conda_path)
+}
+
+#' Returns the path to conda
+#'
+#' @description This function retrieves the path to pysenti conda environment. Used
+#' in conjunction to \code{\link{get_conda_path}} to invoke pysenti from outside the environment.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The file path to the PySenti script as a string.
+#' @export
+get_pysenti_conda_env_name <- function(config_file) {
+
+  pysenti_conda_env_name <- config_file[["pysenti_conda_env_name"]]
+
+  if (is.null(pysenti_conda_env_name)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(pysenti_conda_env_name)
+}
+
+#' Returns the sentiment model name
+#'
+#' @description This function retrieves the name of the Hugging Face model (e.g.
+#' `bert-base-cased`) to be trained and used for prediction. See
+#' \code{\link{pysenti_train_model}} and \code{\link{pysenti_predict}}.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The sentiment model name as a string.
+#' @export
+get_sentiment_model_name <- function(config_file) {
+
+  model_name <- config_file[["tool"]][["sentiment"]][["model_name"]]
+
+  if (is.null(model_name)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(model_name)
+}
+
+#' Builds the identifier of a trained sentiment model
+#'
+#' @description Combines the training dataset filename and the model name, so files
+#' of different models do not overwrite each other. The format matches the one
+#' sailuh/sentiment_classifier uses to find trained models for evaluation, e.g.
+#' `github-novielli-bert-base-cased`: underscores in the dataset name become "-", and
+#' a "/" in the model name (e.g. `FacebookAI/roberta-base`) becomes "__".
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The identifier as a string, or NULL if a required attribute does not exist.
+#' @keywords internal
+#' @noRd
+make_sentiment_model_id <- function(config_file) {
+
+  train_dataset_path <- config_file[["tool"]][["sentiment"]][["train_dataset_filepath"]]
+  model_name <- config_file[["tool"]][["sentiment"]][["model_name"]]
+
+  if (is.null(train_dataset_path) || is.null(model_name)) {
+    return(NULL)
+  }
+
+  dataset_name <- tools::file_path_sans_ext(basename(train_dataset_path))
+  dataset_name <- gsub("_", "-", dataset_name, fixed = TRUE)
+  model_id <- paste0(dataset_name, "-", gsub("/", "__", model_name, fixed = TRUE))
+
+  return(model_id)
+}
+
+#' Returns the trained sentiment model classifier filepath
+#'
+#' @description The path is derived from the `trained_model_folder_path`,
+#' `train_dataset_filepath` and `model_name` specified in the configuration file, so
+#' each model is stored separately. See \code{\link{pysenti_train_model}}.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The filepath of the trained sentiment model as a string.
+#' @export
+get_trained_model_path <- function(config_file) {
+
+  folder_path <- config_file[["tool"]][["sentiment"]][["trained_model_folder_path"]]
+  model_id <- make_sentiment_model_id(config_file)
+
+  if (is.null(folder_path) || is.null(model_id)) {
+    warning("Attribute does not exist.")
+    return(NULL)
+  }
+
+  trained_model_path <- file.path(sub("/+$", "", folder_path), model_id)
+
+  return(trained_model_path)
+}
+
+#' Returns sentiment classifier training dataset filepath
+#'
+#' @description The training dataset must be provided by the user or use one of sailuh
+#' sentiment datasets. See sailuh/github_sentiment_dataset, and \code{\link{pysenti_train_model}}
+#' for how to train models using it.
+#'
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The folder path for sentiment predictions as a string.
+#' @export
+get_sentiment_training_dataset_filepath <- function(config_file) {
+
+  train_dataset_path <- config_file[["tool"]][["sentiment"]][["train_dataset_filepath"]]
+
+  if (is.null(train_dataset_path)) {
+    warning("Attribute does not exist.")
+  }
+
+  return(train_dataset_path)
+}
+
+#' Returns sentiment classifier prediction dataset filepath
+#'
+#' @description This function returns the filepath where the prediction will be stored
+#' for the sentiment classifier. The path is derived from the `prediction_folder_path`,
+#' `train_dataset_filepath` and `model_name` specified in the configuration file, so
+#' predictions of each model are stored separately.
+#'
+#' @param config_file A parsed configuration file obtained from \code{\link{parse_config}}.
+#' @return The filepath for sentiment predictions as a string.
+#' @export
+get_prediction_dataset_filepath <- function(config_file) {
+
+  folder_path <- config_file[["tool"]][["sentiment"]][["prediction_folder_path"]]
+  model_id <- make_sentiment_model_id(config_file)
+
+  if (is.null(folder_path) || is.null(model_id)) {
+    warning("Attribute does not exist.")
+    return(NULL)
+  }
+
+  prediction_dataset_filepath <- file.path(sub("/+$", "", folder_path),
+                                           paste0(model_id, "_predictions.csv"))
+
+  return(prediction_dataset_filepath)
 }
 
 #' Returns the depends code language for analysis.
