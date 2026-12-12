@@ -258,15 +258,12 @@ reply_dt <- data.table::copy(github_replies)
 reply_dt <- setnames(reply_dt, "reply_body", "text")
 ```
 
-
-
-
 ```{r Predict Step}
 pred_dt <- pysenti_predict(
   conda_path             = conda_path,
   pysenti_conda_env_name = pysenti_conda_env_name,
   pysenti_path           = pysenti_predict_path,
-  reply_dt               = reply_dt[1:20],
+  reply_dt               = reply_dt,
   model_save_path        = model_save_path,
   model_name             = model_name,
   prediction_save_path   = prediction_save_path
